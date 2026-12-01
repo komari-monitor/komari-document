@@ -1,5 +1,9 @@
 # Send Notifications with Gmail
 
+:::tip Version notice
+Current versions of Komari have removed the built-in `email` (SMTP) notification channel and only include `webhook` and `Javascript` channels by default. This guide uses the built-in `Javascript` channel (via the Node.js-compatible `tls` module in Komari's JavaScript runtime) to send emails directly over Gmail SMTP (SSL/TLS port 465); alternatively, you can use a mail plugin (`server.registerNotificationChannel`) or an external HTTP-to-SMTP relay.
+:::
+
 Komari can send email notifications through Gmail SMTP using a custom JavaScript notification script.
 
 ## Setup Outline
@@ -24,11 +28,11 @@ Password: Google app password
 
 ### JavaScript SMTP Notification Script
 
-The following script is compatible with Komari 1.6.1 and supports regular notifications and event notifications.
+The following script is compatible with Komari 1.6.1+ and supports regular notifications and event notifications.
 
 ```javascript
-/* 
- * Komari 1.6.1 SMTP Notification
+/*
+ * Komari 1.6.1+ SMTP Notification
  * Supports SSL/TLS 465
  */
 
@@ -91,10 +95,20 @@ async function smtpSend(subject, body) {
         let currentLines = [];
         const responses = [];
         const waiters = [];
+        let closedError = null;
 
         function dispatch() {
             while (responses.length && waiters.length) {
                 waiters.shift()(responses.shift());
+            }
+        }
+
+        function failAll(error) {
+            if (!closedError) {
+                closedError = error;
+            }
+            while (waiters.length) {
+                waiters.shift()(null, error);
             }
         }
 
@@ -118,22 +132,24 @@ async function smtpSend(subject, body) {
         });
 
         socket.on("error", error => {
-            while (waiters.length) {
-                waiters.shift()(null, error);
-            }
+            failAll(error);
+        });
+
+        socket.on("close", () => {
+            failAll(new Error("SMTP connection closed"));
         });
 
         socket.on("timeout", () => {
             socket.destroy();
-            while (waiters.length) {
-                waiters.shift()(null, new Error("SMTP timeout"));
-            }
+            failAll(new Error("SMTP timeout"));
         });
 
         function readReply() {
             return new Promise((resolve, reject) => {
                 if (responses.length) {
                     resolve(responses.shift());
+                } else if (closedError) {
+                    reject(closedError);
                 } else {
                     waiters.push((response, error) => {
                         if (error) reject(error);
@@ -207,7 +223,10 @@ async function smtpSend(subject, body) {
 
         await write(mail + ".\r\n");
 
-        await command("", [250]);
+        reply = await readReply();
+        if (!reply.startsWith("250")) {
+            throw new Error("SMTP error: " + reply);
+        }
 
         // 7. QUIT
         await command("QUIT", [221]);
@@ -216,7 +235,7 @@ async function smtpSend(subject, body) {
         return true;
 
     } catch (error) {
-        console.error("SMTP: Email sending failed:", error);
+        console.error("SMTP: Email sending failed:", error?.message || error);
         return false;
 
     } finally {
@@ -243,8 +262,10 @@ async function sendEvent(event) {
             Offline: "Server Offline",
             Online: "Server Online",
             Alert: "Monitoring Alert",
+            Traffic: "Traffic Alert",
             Renew: "Server Renewed",
             Expire: "Service Expired",
+            Login: "Login Notification",
             Test: "Test Notification"
         };
 
@@ -283,7 +304,7 @@ async function sendEvent(event) {
         return await smtpSend(title, lines.join("\n"));
 
     } catch (error) {
-        console.error("Event notification processing failed:", error);
+        console.error("Event notification processing failed:", error?.message || error);
         return false;
     }
 }
@@ -294,7 +315,5 @@ async function sendEvent(event) {
 - Two-step verification is required before you can create a Google app password.
 - Use an app password instead of your normal Google account password.
 - Keep your credentials private.
-- Check whether your VPS or hosting provider blocks outbound SMTP port 587 if sending fails.
+- Check whether your VPS or hosting provider blocks outbound SMTP port 465 if sending fails.
 - Check Gmail sending limits if you send frequent notifications.
-
-For more detailed instructions, see the Chinese guide: [Gmail SMTP notifications](/community/smtp_gmail).

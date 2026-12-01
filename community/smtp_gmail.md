@@ -1,4 +1,9 @@
 # 利用谷歌邮箱发送通知
+
+:::tip 版本提示
+当前版本 Komari 已移除内置的 `email`（SMTP）通知渠道，仅保留内置的 `webhook` 与 `Javascript` 渠道。本文使用内置的 `Javascript` 渠道（基于 Komari JavaScript 运行时提供的 `tls` 模块）直接通过 Gmail SMTP（SSL/TLS 465 端口）发送邮件；也可以通过邮件插件（`server.registerNotificationChannel`）或外部 HTTP-to-SMTP 网关实现。
+:::
+
 ### 前置条件
 >拥有一个谷歌账号[注册](https://support.google.com/accounts/answer/27441)
 >
@@ -22,7 +27,7 @@
 填入脚本
 ```javascript
 /*
- * Komari 1.6.1 SMTP Notification
+ * Komari 1.6.1+ SMTP Notification
  * 支持 SSL/TLS 465
  */
 
@@ -85,10 +90,20 @@ async function smtpSend(subject, body) {
         let currentLines = [];
         const responses = [];
         const waiters = [];
+        let closedError = null;
 
         function dispatch() {
             while (responses.length && waiters.length) {
                 waiters.shift()(responses.shift());
+            }
+        }
+
+        function failAll(error) {
+            if (!closedError) {
+                closedError = error;
+            }
+            while (waiters.length) {
+                waiters.shift()(null, error);
             }
         }
 
@@ -112,22 +127,24 @@ async function smtpSend(subject, body) {
         });
 
         socket.on("error", error => {
-            while (waiters.length) {
-                waiters.shift()(null, error);
-            }
+            failAll(error);
+        });
+
+        socket.on("close", () => {
+            failAll(new Error("SMTP connection closed"));
         });
 
         socket.on("timeout", () => {
             socket.destroy();
-            while (waiters.length) {
-                waiters.shift()(null, new Error("SMTP timeout"));
-            }
+            failAll(new Error("SMTP timeout"));
         });
 
         function readReply() {
             return new Promise((resolve, reject) => {
                 if (responses.length) {
                     resolve(responses.shift());
+                } else if (closedError) {
+                    reject(closedError);
                 } else {
                     waiters.push((response, error) => {
                         if (error) reject(error);
@@ -201,7 +218,10 @@ async function smtpSend(subject, body) {
 
         await write(mail + ".\r\n");
 
-        await command("", [250]);
+        reply = await readReply();
+        if (!reply.startsWith("250")) {
+            throw new Error("SMTP error: " + reply);
+        }
 
         // 7. QUIT
         await command("QUIT", [221]);
@@ -210,7 +230,7 @@ async function smtpSend(subject, body) {
         return true;
 
     } catch (error) {
-        console.error("SMTP: 邮件发送失败:", error);
+        console.error("SMTP: 邮件发送失败:", error?.message || error);
         return false;
 
     } finally {
@@ -237,8 +257,10 @@ async function sendEvent(event) {
             Offline: "服务器离线",
             Online: "服务器上线",
             Alert: "监控告警",
+            Traffic: "流量告警",
             Renew: "服务器续费",
             Expire: "服务到期",
+            Login: "登录通知",
             Test: "测试通知"
         };
 
@@ -276,7 +298,7 @@ async function sendEvent(event) {
         return await smtpSend(title, lines.join("\n"));
 
     } catch (error) {
-        console.error("事件通知处理失败:", error);
+        console.error("事件通知处理失败:", error?.message || error);
         return false;
     }
 }
@@ -292,7 +314,7 @@ async function sendEvent(event) {
 >
 1.两步验证为必选项，必须开启两步验证后才能够设置应用专用密码
 >
-2.若发送失败请检查所部署的VPS是否已屏蔽587端口
+2.若发送失败请检查所部署的VPS是否已屏蔽465端口
 
 
 
