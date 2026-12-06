@@ -1,16 +1,43 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import SponsorBanner from './SponsorBanner.vue';
+import {
+  asideSponsors,
+  showAsidePlaceholder,
+  type SponsorItem,
+} from './sponsors';
 
-const props = withDefaults(defineProps<{ count?: number }>(), { count: 1 });
-// Keep the sidebar useful for navigation: never render more than three ads.
-const slotCount = computed(() => Number.isFinite(props.count)
-  ? Math.min(3, Math.max(1, Math.trunc(props.count))) : 1);
+const props = withDefaults(defineProps<{
+  sponsors?: SponsorItem[];
+  includePlaceholder?: boolean;
+  maxSlots?: number;
+}>(), {
+  sponsors: () => asideSponsors,
+  includePlaceholder: showAsidePlaceholder,
+  maxSlots: 3,
+});
+
+// Keep the sidebar useful for navigation: never render more than three slots.
+const slots = computed<Array<SponsorItem | null>>(() => {
+  const limit = Number.isFinite(props.maxSlots)
+    ? Math.min(3, Math.max(1, Math.trunc(props.maxSlots)))
+    : 3;
+  const result: Array<SponsorItem | null> = props.sponsors.slice(0, limit);
+  if (props.includePlaceholder && result.length < limit) {
+    result.push(null);
+  }
+  return result;
+});
 </script>
 
 <template>
   <div class="sponsor-slots">
-    <SponsorBanner v-for="slot in slotCount" :key="slot" placement="aside" />
+    <SponsorBanner
+      v-for="(item, index) in slots"
+      :key="item ? item.id : `placeholder-${index}`"
+      placement="aside"
+      :sponsor="item"
+    />
   </div>
 </template>
 

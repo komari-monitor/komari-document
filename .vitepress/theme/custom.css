@@ -143,11 +143,11 @@ body {
   border-radius: 8px;
 }
 
-/* Reserve space below long article outlines for the sidebar sponsor slot.
+/* Reserve space below long article outlines for the sidebar sponsor slots.
    Only the desktop aside is affected; the mobile outline stays unchanged. */
 .VPDocAside .VPDocAsideOutline {
   flex-shrink: 0;
-  max-height: min(50vh, 480px);
+  max-height: min(42vh, 380px);
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
