@@ -18,7 +18,7 @@ Online demo: [Cloudflare Pages](https://vps-price-calculator.pages.dev/) [Mirror
 
 `komari-git-sync` automatically syncs node IP information from the Komari database to a Git repository, making it suitable for tracking dynamic IP changes, sharing node information, or keeping an audit history.
 
-See the guide: [Sync Komari node IPs to Git automatically](/community/git-sync)
+See the guide: [Sync Komari node IPs to Git automatically](/en/community/git-sync)
 
 ## komari-agent-spk
 
