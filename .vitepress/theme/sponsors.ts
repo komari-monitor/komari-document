@@ -59,7 +59,7 @@ export const lcayunSponsor: SponsorItem = {
 
 export const topSponsor: SponsorItem | null = buzzaiSponsor;
 
-export const asideSponsors: SponsorItem[] = [buzzaiSponsor, lcayunSponsor];
+export const asideSponsors: SponsorItem[] = [lcayunSponsor, buzzaiSponsor];
 
 // Keep one "Advertise here" slot visible below active sponsors in the sidebar.
 export const showAsidePlaceholder = true;
