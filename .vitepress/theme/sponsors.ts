@@ -36,9 +36,30 @@ export const buzzaiSponsor: SponsorItem = {
   },
 };
 
+export const lcayunSponsor: SponsorItem = {
+  id: 'lcayun',
+  name: '莱卡云',
+  url: 'https://www.lcayun.com/?utm_source=komari&utm_medium=referral&utm_campaign=komari_2026&utm_content=docs_sidebar',
+  displayUrl: 'lcayun.com',
+  logo: '/assets/lcayun.png',
+  logoDark: '/assets/lcayun-dark.webp',
+  badge: {
+    zh: '赞助商',
+    en: 'Sponsor',
+  },
+  description: {
+    zh: '莱卡云服务器覆盖中国内地、中国香港、日本、新加坡及欧美多地。按用户分布就近部署，降低访问延迟。',
+    en: 'Lcayun cloud servers span Mainland China, Hong Kong, Japan, Singapore, and the US/EU—deployed near your users to cut access latency.',
+  },
+  cta: {
+    zh: '查看云服务器',
+    en: 'View Cloud Servers',
+  },
+};
+
 export const topSponsor: SponsorItem | null = buzzaiSponsor;
 
-export const asideSponsors: SponsorItem[] = [buzzaiSponsor];
+export const asideSponsors: SponsorItem[] = [buzzaiSponsor, lcayunSponsor];
 
 // Keep one "Advertise here" slot visible below active sponsors in the sidebar.
 export const showAsidePlaceholder = true;
