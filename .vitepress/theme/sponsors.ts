@@ -10,6 +10,8 @@ export interface SponsorItem {
   displayUrl?: string;
   logo?: string;
   logoDark?: string;
+  /** Full-width promotional image shown in the sidebar instead of the small logo. */
+  cover?: string;
   badge?: LocalizedText;
   description: LocalizedText;
   cta?: LocalizedText;
@@ -57,9 +59,29 @@ export const lcayunSponsor: SponsorItem = {
   },
 };
 
+export const kfchostSponsor: SponsorItem = {
+  id: 'kfchost',
+  name: 'KFCHost',
+  url: 'https://kfchost.com/center/routeflex?aff=AFF113234NWFB',
+  displayUrl: 'kfchost.com',
+  cover: '/assets/kfchost.jpg',
+  badge: {
+    zh: '赞助商',
+    en: 'Sponsor',
+  },
+  description: {
+    zh: '超低价日本 VPS，$0.99/月起，含硬盘和 IP，2TB 大流量，回国线路自由切。',
+    en: 'Ultra-low-cost Japan VPS from $0.99/month, disk and IP included, 2TB bandwidth, switchable China-optimized routes.',
+  },
+  cta: {
+    zh: '了解详情',
+    en: 'Learn more',
+  },
+};
+
 export const topSponsor: SponsorItem | null = buzzaiSponsor;
 
-export const asideSponsors: SponsorItem[] = [lcayunSponsor, buzzaiSponsor];
+export const asideSponsors: SponsorItem[] = [lcayunSponsor, kfchostSponsor, buzzaiSponsor];
 
 // Keep one "Advertise here" slot visible below active sponsors in the sidebar.
 export const showAsidePlaceholder = true;

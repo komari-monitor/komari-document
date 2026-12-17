@@ -84,7 +84,15 @@ const telegram = 'https://t.me/mamomoe';
         <span v-if="!sponsor.logo || placement === 'aside'" class="sponsor-banner__title">{{ sponsor.name }}</span>
       </div>
 
-      <span v-if="logoVariants.length" class="sponsor-banner__logo-wrap">
+      <img
+        v-if="sponsor.cover && placement === 'aside'"
+        :src="sponsor.cover"
+        :alt="sponsor.name"
+        class="sponsor-banner__cover"
+        loading="lazy"
+      />
+
+      <span v-else-if="logoVariants.length" class="sponsor-banner__logo-wrap">
         <img
           v-for="variant in logoVariants"
           :key="variant.src"
@@ -349,6 +357,14 @@ a.sponsor-banner__button:hover {
 .sponsor-banner--aside .sponsor-banner__logo {
   max-width: 100%;
   height: 48px;
+}
+.sponsor-banner__cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1200 / 628;
+  object-fit: cover;
+  border-radius: 8px;
 }
 .sponsor-banner--aside.sponsor-banner--sponsor .sponsor-banner__description {
   display: block;
