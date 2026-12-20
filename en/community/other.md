@@ -2,6 +2,12 @@
 
 Thanks to all the contributors for their hard work and contributions.
 
+## Komari Theme Preview
+
+> Online experience: [themes.komari.wiki](https://themes.komari.wiki/)
+
+Browse community themes listed in the Komari theme market, with each theme running on its own subdomain. Nodes, traffic, latency, and other values are synthetic demo data generated in your browser; no Komari server or agent is required.
+
 ## VPS/Komari Remaining Value Calculator
 
 > Project: [GitHub](https://github.com/komari-monitor/vps_price_calculator)

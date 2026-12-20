@@ -2,6 +2,12 @@
 
 感谢所有参与者的努力和贡献。
 
+## Komari 主题在线预览
+
+> 在线体验：[themes.komari.wiki](https://themes.komari.wiki/)
+
+汇总 Komari 主题市场收录的社区主题，每个主题在独立子域中直接运行预览。节点、流量和延迟等数据都是浏览器生成的合成演示数据，无需安装 Komari 或 Agent。
+
 ## VPS/Komari 剩余价值计算器
 
 > 项目地址: [Github](https://github.com/komari-monitor/vps_price_calculator)
@@ -43,4 +49,3 @@
 > 开发者：[inxen](https://github.com/inxen)
 
 `luci-app-komariagent` 是 Komari Agent 的 OpenWrt LuCI 管理插件，可在「服务 → Komari Agent」里完成二进制安装、连接配置与服务启停。
-

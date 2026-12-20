@@ -36,6 +36,7 @@ const sharedHead = [
 const zhNav = [
   { text: "主页", link: "/" },
   { text: "快速开始", link: "/install/quick-start" },
+  { text: "主题预览", link: "https://themes.komari.wiki/" },
   { text: "开发指南", link: "/dev/agent" },
   { text: "社区", link: "/community/agent" },
 ];
@@ -43,6 +44,7 @@ const zhNav = [
 const enNav = [
   { text: "Home", link: "/en/" },
   { text: "Quick Start", link: "/en/install/quick-start" },
+  { text: "Theme Preview", link: "https://themes.komari.wiki/" },
   { text: "Developer Guide", link: "/en/dev/agent" },
   { text: "Community", link: "/en/community/agent" },
 ];
