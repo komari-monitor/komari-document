@@ -33,6 +33,9 @@ body {
 
 .VPNav {
   border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.VPNavBar {
   background-color: color-mix(in srgb, var(--vp-c-bg) 88%, transparent);
   backdrop-filter: blur(16px);
 }
