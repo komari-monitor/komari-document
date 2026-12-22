@@ -28,6 +28,8 @@ features:
     details: 支持脚本、二进制、Docker 与自动发现，批量接入更省心。
   - title: 主题可扩展
     details: 使用默认界面，或基于公开 API 与配置规范开发自定义主题。
+    link: https://themes.komari.wiki/
+    linkText: 在线预览社区主题
   - title: 易于集成
     details: 可接入反向代理、OAuth、通知渠道和外部脚本。
 ---
