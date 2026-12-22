@@ -20,6 +20,15 @@ The Agent v1 protocol has been officially retired. The following endpoints have 
 
 Agents must use `protocol/v2` and `/api/clients/v2/rpc` for `agent.report`, `agent.basicInfo`, `agent.pingResult`, and `agent.taskResult`.
 
+### Items Removed or Auto-Migrated in `1.7.0`
+
+- **Removed OAuth providers**: `qq` and `CloudflareAccess` have been removed. Built-in providers are now `github` and `generic` (OIDC).
+- **Retired `low_resource_mode` setting**: deleted during startup migrations and silently ignored by `admin:editSettings`.
+- **Legacy global plaintext `api_key`**: automatically migrated into a hashed row in `api_keys` (`is_legacy: true`, `scopes: ["*"]`) and cleared from the config table on startup.
+- **`GET /api/admin/oauth2/bind` changed**: now `POST /api/admin/oauth2/bind` (interactive session + 2FA required; returns JSON `{ auth_url }`).
+- **Redacted session listings**: `admin:getSessions` no longer returns raw `session_token` values; sessions are stored as SHA-256 hashes and exposed with opaque `sess_...` IDs.
+- **Interactive-only database SQL RPCs**: `admin:dbTables`, `admin:dbQuery`, and `admin:dbExec` now reject all API keys (including `*`), and `admin:dbExec` requires 2FA.
+
 ## Remaining Compatibility Items Pending Removal
 
 The following legacy compatibility items are still retained for transition and may be removed in a future cleanup release:

@@ -27,6 +27,7 @@ Komari 提供了一套 API 接口，供开发者进行二次开发和集成。�
 - [13. Public RPC](#_13-public-rpc)
 - [14. Admin RPC](#_14-admin-rpc)
 - [15. Agent v2 RPC](#_15-agent-v2-rpc)
+- [16. MCP（Streamable HTTP 与 OAuth 2.1）](#_16-mcp-streamable-http-与-oauth-2-1)
 
 ## 1. 快速开始
 
@@ -49,7 +50,9 @@ Authorization: Bearer <api-key>
 ```
 
 :::warning 注意
-仅1.0.3之后(不含)的版本可以使用API Key认证
+仅1.0.3之后(不含)的版本可以使用API Key认证。
+
+自 `1.7.0` 起支持多 API Key、细粒度 `scopes`、IP/CIDR 白名单、过期时间与数据脱敏（新建 Key 默认开启 `data_masking: true`，密钥前缀为 `kmk_`）。旧版全局明文 `api_key` 配置会在启动时自动迁移为 `api_keys` 表中的哈希记录（`is_legacy: true`、`scopes: ["*"]`）。管理接口见 [5.22 API Key 管理](#_5-22-api-key-管理)。
 :::
 
 #### Cookie
@@ -139,27 +142,43 @@ Agent 接口通过 Client Token 鉴权。支持以下 Query 形式：
 }
 ```
 
-登录页所需的 `/ping`、`/api/login`、`/api/me`、`/api/public`、`/api/version`、`/api/oauth`、`/api/oauth_callback`、`/api/recent` 等白名单路径仍可匿名访问。开启私有站点后，`/api/rpc2` 也会先受私有站点中间件拦截，匿名访客需先登录或持有有效 `temp_key` Cookie 才能访问。
+登录页所需的 `/ping`、`/api/login`、`/api/me`、`/api/public`、`/api/version`、`/api/oauth`、`/api/oauth_callback`、`/api/recent` 等白名单路径仍可匿名访问。此外，`/api/mcp`、`/api/mcp/oauth/`、`/.well-known/oauth-`、`/.well-known/openid-configuration` 也已加入 `PrivateSiteMiddleware` 白名单，由 MCP / OAuth 处理器自行校验 `mcp_enabled`、用户会话或 Bearer Token。开启私有站点后，`/api/rpc2` 仍会先受私有站点中间件拦截，匿名访客需先登录或持有有效 `temp_key` Cookie 才能访问。
 
 ### 2.4 敏感操作 2FA
 
-以下 HTTP 接口可能要求管理员 2FA：
+以下 HTTP / RPC 接口可能要求管理员 2FA：
 
-- `POST /api/admin/task/exec`
-- `POST /api/admin/update/user`，仅在修改密码时
-- `POST /api/admin/2fa/disable`
-- 新建 `GET /api/admin/client/:uuid/terminal` WebSocket 会话时
+- `POST /api/admin/task/exec` / `admin:exec`（允许 Step-Up）
+- `admin:getAgentStartupConfig`（允许 Step-Up）
+- `admin:dbExec`（仅限交互式管理员会话；允许 Step-Up）
+- `POST /api/admin/update/user`，仅在修改密码时（**严格模式**：不接受 Step-Up，也不接受恢复码）
+- `POST /api/admin/2fa/disable`（**严格模式**：不接受 Step-Up，接受新鲜 TOTP 或一次性恢复码，并会吊销其他会话）
+- `POST /api/admin/2fa/recovery-codes/regenerate`（允许 Step-Up）
+- `POST /api/admin/oauth2/bind`、`POST /api/admin/oauth2/unbind`（仅限交互式管理员会话；允许 Step-Up）
+- `POST /api/admin/api-keys`、`POST /api/admin/api-keys/:id/rotate`，以及 `PATCH /api/admin/api-keys/:id` 变更 `scopes` 或关闭 `data_masking` 时（仅限交互式管理员会话；允许 Step-Up）
+- `POST /api/mcp/oauth/decision` 批准授权时（仅限交互式管理员会话；允许 Step-Up）
+- 新建 `GET /api/admin/client/:uuid/terminal` WebSocket 会话时（允许 Step-Up）
+
+此外，`/api/admin/2fa/*`、`/api/admin/api-keys/*`、`/api/admin/oauth2/*` 以及 `admin:dbTables`、`admin:dbQuery`、`admin:dbExec` **仅允许交互式用户会话访问**，即使拥有 `*` Scope 的 API Key 也会返回 `403` / `PermissionDenied`。
+
+#### Step-Up 宽限窗口
+
+自 `1.7.0` 起，通过新鲜 TOTP 验证（或调用 `POST /api/admin/2fa/verify`）后，当前会话会获得一个 **5 分钟** 的 Step-Up 授权（绑定 `session_token` + 客户端 IP）。在标注“允许 Step-Up”的接口上，窗口内无需重复输入验证码；可通过 `DELETE /api/admin/2fa/verify` 提前撤销。
 
 REST 接口的 2FA code 读取顺序：
 
 1. `X-2FA-Code` 请求头
 2. `X-Two-Factor-Code` 请求头
 3. Query 参数 `2fa_code`、`two_factor_code` 或 `otp`
-4. JSON body 的 `2fa_code`、`two_factor_code` 或 `otp`（`POST /api/admin/update/user` 除外，会直接读取 body 的 `2fa_code`）
+4. JSON body 的 `2fa_code`、`two_factor_code` 或 `otp`（`POST /api/admin/update/user` 会直接读取 body 的 `2fa_code`）
+
+支持恢复码的接口（如登录、OAuth 2FA、停用 2FA）额外读取 `X-Recovery-Code` 请求头、Query 参数 `recovery_code` 或 JSON body 的 `recovery_code`。
 
 通过 `/api/rpc2` 调用敏感 RPC 方法时，则优先读取 `params` 中的 `2fa_code`、`two_factor_code` 或 `otp`，其次再回退到请求头和 Query 参数。
 
-使用 API Key 调用时不需要重复提供 2FA code；未启用 2FA 的管理员也不需要。
+对于允许 API Key 调用的敏感接口（如 `admin:exec`、`admin:getAgentStartupConfig`、新建终端），使用具备对应 Scope 的 API Key 时不需要重复提供 2FA code；未启用 2FA 的管理员也不需要。
+
+> 失败速率限制（滑动窗口 5 分钟）：密码登录（单 IP 20 次、账号+IP 8 次、单账号全局 20 次）；2FA 校验（单用户 5 次、单 IP 15 次）；API Key 鉴权（单 IP 30 次）；MCP OAuth 访问令牌（独立单 IP 30 次）。触发限流返回 `429` 并附带 `Retry-After` 秒数。
 
 ### 2.5 常用类型
 
@@ -248,11 +267,12 @@ curl -s "$BASE/ping"
 
 **请求体：**
 
-| 字段       | 类型     | 必填 | 说明              |
-| ---------- | -------- | ---- | ----------------- |
-| `username` | `string` | 是   | 管理员用户名      |
-| `password` | `string` | 是   | 管理员密码        |
-| `2fa_code` | `string` | 否   | 已启用 2FA 时必填 |
+| 字段            | 类型     | 必填 | 说明                                         |
+| --------------- | -------- | ---- | -------------------------------------------- |
+| `username`      | `string` | 是   | 管理员用户名                                 |
+| `password`      | `string` | 是   | 管理员密码                                   |
+| `2fa_code`      | `string` | 否   | 已启用 2FA 时必填（也可直接填入一次性恢复码） |
+| `recovery_code` | `string` | 否   | 一次性恢复码，当 `2fa_code` 为空时使用       |
 
 ```bash
 curl -s -D - \
@@ -279,7 +299,14 @@ curl -s -D - \
 }
 ```
 
-同时写入 `session_token` HttpOnly Cookie。密码登录关闭时返回 `403`。
+若使用一次性恢复码登录成功，`data` 中会额外返回 `"recovery_code_used": true` 和 `"recovery_codes_remaining": <n>`。
+
+同时写入 `session_token` HttpOnly Cookie。
+
+- 密码登录关闭时返回 `403`。
+- 账号已启用 2FA 且未提交验证码时返回 `401` 与 `{ "status": "error", "message": "2FA code is required", "requires_2fa": true }`。
+- 同一 30 秒时间步的 TOTP 验证码在登录时防重放，重复提交会返回 `401`。
+- 触发登录或 2FA 失败速率限制时返回 `429` 并附带 `Retry-After` 响应头。
 
 ### 3.3 退出登录
 
@@ -297,7 +324,9 @@ curl -s -D - "$BASE/api/logout"
 
 **接口：** `GET /api/oauth`
 
-**返回：** `302` 重定向到当前 OAuth Provider 的授权页面。
+**返回：** `302` 重定向到当前 OAuth Provider 的授权页面，并写入有效期 5 分钟的一次性 `oauth_state` HttpOnly Cookie。
+
+> 内置 Provider 支持 `github` 与通用 `generic`（OIDC）。早期 `qq` 与 `CloudflareAccess` Provider 已移除。
 
 ```bash
 open "$BASE/api/oauth"
@@ -305,7 +334,21 @@ open "$BASE/api/oauth"
 
 **接口：** `GET /api/oauth_callback`
 
-OAuth Provider 回调地址。登录成功或绑定成功后重定向到 `/admin/dashboard`。
+OAuth Provider 回调地址（使用常量时间校验 `state`）：
+
+- **绑定流程**：由 `POST /api/admin/oauth2/bind` 在服务端注册绑定意图（5 分钟有效），绑定成功后重定向到 `/admin/account`。
+- **登录流程（未启用 2FA）**：创建会话并重定向到 `/admin/dashboard`。
+- **登录流程（已启用 2FA）**：不直接签发会话，写入短时 `oauth_2fa_token` Cookie（5 分钟有效）并重定向到 `/admin/login?oauth_2fa=1`，需通过以下接口完成二次验证。
+
+#### OAuth 登录 2FA 校验
+
+| 方法     | 接口                   | 说明                                                                 |
+| -------- | ---------------------- | -------------------------------------------------------------------- |
+| `GET`    | `/api/oauth/2fa/status`| 查询当前是否存在待验证的 OAuth 2FA 会话（返回 `pending`、`username`、`provider`） |
+| `POST`   | `/api/oauth/2fa`       | 提交 `{ "2fa_code": "..." }` 或 `{ "recovery_code": "..." }` 完成登录并写入 `session_token` |
+| `DELETE` | `/api/oauth/2fa`       | 取消待验证会话并清除 `oauth_2fa_token` Cookie                        |
+
+`POST /api/oauth/2fa` 与密码登录一样执行 TOTP 防重放、恢复码消耗与速率限制（`429` + `Retry-After`）；使用恢复码成功时会返回 `recovery_code_used` 与 `recovery_codes_remaining`。
 
 ### 3.5 当前身份
 
@@ -333,9 +376,13 @@ OAuth Provider 回调地址。登录成功或绑定成功后重定向到 `/admin
   "uuid": "8b55e7f0-6f9c-4b1a-a5f2-63f09c04bca4",
   "sso_type": "",
   "sso_id": "",
-  "2fa_enabled": true
+  "2fa_enabled": true,
+  "2fa_enabled_at": "2026-12-10T08:00:00Z",
+  "step_up_expires_at": "2026-12-22T08:05:00Z"
 }
 ```
+
+`step_up_expires_at` 仅在已启用 2FA 且当前会话处于 Step-Up 宽限窗口内时返回。
 
 ```bash
 curl -s \
@@ -857,6 +904,57 @@ curl -s \
   }'
 ```
 
+#### 5.1.8 流量周期与校准
+
+自 `1.7.0` 起，服务端内置 Traffic Ledger 流量周期账本（并在 `main` 中支持月周期 `HH:mm:ss` 级 `reset_time`）。
+
+| 方法   | 接口                                     | 说明                                                         |
+| ------ | ---------------------------------------- | ------------------------------------------------------------ |
+| `GET`  | `/api/admin/client/:uuid/traffic`        | 查询节点流量周期配置、当前用量与配额；支持 `?check_agent_config=true` 同时检测在线 Agent 的 `month_rotate` |
+| `POST` | `/api/admin/client/:uuid/traffic/config` | 更新节点流量统计模式、周期边界、时区与配额                   |
+| `POST` | `/api/admin/client/:uuid/traffic/calibrate` | 校准当前周期的上下行或总用量（支持目标值或增量偏移）       |
+| `POST` | `/api/admin/client/:uuid/traffic/reset`  | 手动重置当前周期流量计数（可选 `note` 写入审计日志）         |
+
+清理历史记录：`POST /api/admin/record/clear`（清理全部负载记录）、`POST /api/admin/record/clear/all`（清理全部负载与 Ping 记录）。
+
+更新周期配置示例（`mode` 可选 `agent`、`monthly`、`fixed_days`、`manual`）：
+
+```bash
+curl -s \
+  -H "Authorization: Bearer $KOMARI_API_KEY" \
+  -X POST "$BASE/api/admin/client/<uuid>/traffic/config" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mode": "monthly",
+    "reset_day": 1,
+    "reset_time": "00:00:00",
+    "timezone": "Asia/Shanghai",
+    "traffic_limit": 1099511627776,
+    "traffic_limit_type": "max",
+    "preserve_current_usage": true
+  }'
+```
+
+- `reset_day`：月周期重置日（`1`–`31`，遇小月自动钳制到月末）。
+- `reset_time`：月周期重置时间，严格 `HH:mm:ss` 格式（`00:00:00`–`23:59:59`），默认 `"00:00:00"`。
+- `interval_days` 与 `anchor_date`（`YYYY-MM-DD`）/ `anchor_at`（RFC3339）：用于 `fixed_days` 模式（`interval_days` 范围 `1`–`3660`，锚点年份 `1970`–`2100`）。
+- `timezone`：IANA 时区名称，留空时回退全局设置 `traffic_default_timezone`，再回退服务端本地时区。
+
+校准示例（`target_total` 不能与分方向参数混用；同一方向不能同时传 `target_*` 与 `delta_*`）：
+
+```bash
+curl -s \
+  -H "Authorization: Bearer $KOMARI_API_KEY" \
+  -X POST "$BASE/api/admin/client/<uuid>/traffic/calibrate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "target_up": 1073741824,
+    "target_down": 2147483648,
+    "suppress_alert": true,
+    "note": "align with carrier bill"
+  }'
+```
+
 ### 5.2 节点执行任务
 
 #### 5.2.1 查询全部任务
@@ -873,7 +971,7 @@ curl -s \
 
 **接口：** `POST /api/admin/task/exec`
 
-**敏感操作：** 是，可能要求 2FA。
+**敏感操作：** 是，可能要求 2FA（允许 Step-Up；具备 `exec:run` Scope 的 API Key 豁免）。
 
 ```bash
 curl -s \
@@ -883,11 +981,20 @@ curl -s \
   -H "X-2FA-Code: 123456" \
   -d '{
     "command": "uptime",
-    "clients": ["d4c8d9a1-4ec5-4c1b-9b95-4c1c8f930b0d"]
+    "clients": ["d4c8d9a1-4ec5-4c1b-9b95-4c1c8f930b0d"],
+    "wait_seconds": 15,
+    "max_output_bytes": 65536
   }'
 ```
 
-**响应：**
+可选参数（`1.7.0` 起）：
+
+| 字段               | 类型     | 默认 | 说明                                                                 |
+| ------------------ | -------- | ---- | -------------------------------------------------------------------- |
+| `wait_seconds`     | `number` | `0`  | 大于 `0` 时同步等待结果返回（上限 `300` 秒）；超时仍返回已创建任务   |
+| `max_output_bytes` | `number` | `0`  | 同步模式下每台节点输出截断上限（字节），`0` 表示不截断               |
+
+异步响应（`wait_seconds` 为 `0` 或省略）：
 
 ```json
 {
@@ -900,6 +1007,8 @@ curl -s \
   }
 }
 ```
+
+同步模式（`wait_seconds > 0`）会额外返回 `offline_clients`、`completed`、`timed_out` 与 `results` 数组。
 
 离线节点会直接写入 `Client offline!` 结果；全部节点离线时返回参数错误。
 
@@ -969,6 +1078,16 @@ curl -s \
 }
 ```
 
+`1.7.0` 新增 / 变更的主要设置键：
+
+| 设置键                     | 类型      | 默认     | 说明                                                                                              |
+| -------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `mcp_enabled`              | `boolean` | `false`  | 是否启用 `/api/mcp` 与 MCP OAuth 2.1 端点                                                         |
+| `traffic_default_timezone` | `string`  | `""`     | 流量统计默认 IANA 时区（如 `Asia/Shanghai`）；留空回退服务端本地时区                              |
+| `geo_ip_provider`          | `string`  | `"ipinfo"` | 可选 `""`、`mmdb`、`ip-api`、`geojs`、`ipinfo`、`ip2location`（可选环境变量 `KOMARI_IP2LOCATION_API_KEY`）、`internetdata` |
+
+早期设置键 `low_resource_mode` 已退役，启动迁移时会删除，提交该键也会被静默忽略。
+
 ### 5.4 Provider 配置
 
 #### 5.4.1 OIDC Provider
@@ -1001,13 +1120,27 @@ curl -s \
 
 **接口：** `GET /api/admin/session/get`
 
-**响应：** flat。
+**响应：** flat。自 `1.7.0` 起，数据库仅保存会话令牌的 SHA-256 哈希，列表不再返回明文 `session_token`，而是返回脱敏后的公开不透明标识 `sess_...`（同时填入 `id` 与 `session` 字段）。
 
 ```json
 {
   "status": "success",
-  "current": "<current-session-token>",
-  "data": []
+  "current": "sess_0123456789abcdef01234567",
+  "data": [
+    {
+      "id": "sess_0123456789abcdef01234567",
+      "session": "sess_0123456789abcdef01234567",
+      "uuid": "8b55e7f0-6f9c-4b1a-a5f2-63f09c04bca4",
+      "user_agent": "Mozilla/5.0 ...",
+      "ip": "203.0.113.10",
+      "login_method": "password",
+      "latest_online": "2026-12-22T08:00:00Z",
+      "latest_user_agent": "Mozilla/5.0 ...",
+      "latest_ip": "203.0.113.10",
+      "expires": "2027-01-21T08:00:00Z",
+      "created_at": "2026-12-22T07:50:00Z"
+    }
+  ]
 }
 ```
 
@@ -1018,12 +1151,14 @@ curl -s \
 - `POST /api/admin/session/remove`
 - `POST /api/admin/session/remove/all`
 
+`remove` 接受 `session` 或 `id`（可使用 `sess_...` 公开 ID，也兼容传入原始令牌）。
+
 ```bash
 curl -s \
   -H "Authorization: Bearer $KOMARI_API_KEY" \
   -X POST "$BASE/api/admin/session/remove" \
   -H "Content-Type: application/json" \
-  -d '{"session":"<session-token>"}'
+  -d '{"session":"sess_0123456789abcdef01234567"}'
 
 curl -s \
   -H "Authorization: Bearer $KOMARI_API_KEY" \
@@ -1401,9 +1536,13 @@ curl -s \
 | 修改权限           | JSON-RPC | `admin:fileChmod`                                | `uuid`、`path`、`mode`                             |
 | 修改属主或属组     | JSON-RPC | `admin:fileChown`                                | `uuid`、`path`、`uid?`、`gid?`、`owner?`、`group?` |
 | 搜索路径或文件内容 | JSON-RPC | `admin:fileSearch`                               | `uuid`、`path`、`query`、`content?`                |
+| 读取有界文件内容   | JSON-RPC | `admin:fileRead`                                 | `uuid`、`path`、`offset?`、`limit?`、`encoding?`   |
+| 写入小文件内容     | JSON-RPC | `admin:fileWrite`                                | `uuid`、`path`、`content`、`encoding?`             |
+| 创建临时传输令牌   | JSON-RPC | `admin:fileCreateTransferToken`                  | `uuid`、`path`、`action?`、`ttl_seconds?`          |
 | 上传文件内容       | HTTP     | `POST /api/admin/client/:uuid/file/upload`       | `operation`                                        |
 | 下载文件内容       | HTTP     | `GET/HEAD /api/admin/client/:uuid/file/download` | `path`                                             |
-| 创建预览下载令牌   | HTTP     | `GET /api/admin/client/:uuid/file/preview-token` | `path`                                             |
+| 创建预览/传输令牌  | HTTP     | `GET /api/admin/client/:uuid/file/preview-token` | `path`、`action?`、`ttl_seconds?`                  |
+| 令牌上传文件       | HTTP     | `POST/PUT /api/preview/client/:uuid/file/upload` | `preview_token`、`operation?`                      |
 
 所有操作都要求目标 Agent 在线，并支持对应的文件操作能力。
 
@@ -1580,17 +1719,25 @@ curl -s \
   "$BASE/api/admin/client/<uuid>/file/download?path=/tmp/package.tar.gz"
 ```
 
-#### 5.15.5 创建预览令牌
+#### 5.15.5 创建预览与传输令牌
 
-**接口：** `GET /api/admin/client/:uuid/file/preview-token?path=`
+**接口：** `GET /api/admin/client/:uuid/file/preview-token?path=&action=&ttl_seconds=`
+
+| Query 参数    | 类型      | 默认       | 说明                                      |
+| ------------- | --------- | ---------- | ----------------------------------------- |
+| `path`        | `string`  | 必填       | 绑定的远端文件路径                        |
+| `action`      | `string`  | `download` | `download` 或 `upload`                    |
+| `ttl_seconds` | `integer` | `1800`     | 令牌有效期（秒），允许范围 `10`–`86400`   |
 
 ```json
 {
   "status": "success",
   "message": "",
   "data": {
-    "token": "fdae3eee-3f4f-4ba8-8dae-5b2238b68a15",
-    "expires_in": 600
+    "token": "0123456789abcdef0123456789abcdef0123456789abcdef",
+    "action": "download",
+    "expires_in": 1800,
+    "expires_at": "2026-12-22T08:30:00Z"
   }
 }
 ```
@@ -1606,6 +1753,11 @@ HEAD /api/preview/client/:uuid/file/download?preview_token=<token>&filename=<asc
 curl -s \
   "$BASE/api/preview/client/<uuid>/file/download?preview_token=<token>&filename=report.docx"
 ```
+
+公开上传接口（需要 `action=upload` 的令牌，单文件上限 `8 GiB`）：
+
+- **分片上传（推荐）**：`POST /api/preview/client/:uuid/file/upload?preview_token=<token>&operation=init|chunk|merge|cancel`（流程与管理员上传接口一致，`init` 无需重复指定与令牌不同的 `path`）。
+- **直传流**：`PUT /api/preview/client/:uuid/file/upload?preview_token=<token>` 或 `POST ...&operation=direct`，请求体为原始字节流。
 
 ### 5.16 节点终端
 
@@ -1627,7 +1779,15 @@ GET /api/clients/terminal?id=<request_id>
 
 #### 5.16.1 新建会话
 
-新建会话时不能提供 `request_id`，并且需要通过 2FA 校验。2FA code 可放在 Query、`X-2FA-Code` 请求头或 `X-Two-Factor-Code` 请求头中。
+新建会话时不能提供 `request_id`，并且需要通过 2FA 校验（允许 Step-Up；具备 `terminal:access` Scope 的 API Key 豁免）。2FA code 可放在 Query、`X-2FA-Code` 请求头或 `X-Two-Factor-Code` 请求头中。
+
+可选 Query 参数（`1.7.0` 起）：
+
+| 参数                | 类型      | 默认   | 说明                                                               |
+| ------------------- | --------- | ------ | ------------------------------------------------------------------ |
+| `client_id`         | `string`  | -      | 浏览器实例标识，用于多标签页接管或关闭标签页时清理                 |
+| `shell_integration` | `boolean` | `true` | 是否向 Agent 请求启用 Shell Integration；传 `0`/`false`/`no`/`off` 关闭 |
+| `keepalive_seconds` | `integer` | `1800` | 断线保留时长（秒），钳制范围 `10`–`86400`；别名 `retention_seconds` |
 
 ```js
 const params = new URLSearchParams();
@@ -1671,7 +1831,7 @@ Komari `1.6.2` 起不再向浏览器写入 `Client offline!`、`等待被控端�
 
 #### 5.16.2 浏览器重连
 
-浏览器 WebSocket 断开后，终端会话不会立即销毁。任一侧断开时，服务器会挂起转发并保留会话 5 分钟，并向仍然在线的一方发送 `abort`。
+浏览器 WebSocket 断开后，终端会话不会立即销毁。任一侧断开时，服务器会挂起转发并按会话保留时长保留会话（自 `1.7.0` 起默认为 **30 分钟**，可通过 `keepalive_seconds` / `retention_seconds` 在 `10s`–`24h` 范围内自定义；旧版本为 5 分钟），并向仍然在线的一方发送 `abort`。
 
 重连时必须复用原来的 `request_id`：
 
@@ -1698,11 +1858,11 @@ ws.onmessage = (event) => {
 
 同一 `request_id` 已被其他浏览器连接占用时，服务端会直接下发 `terminate` 并关闭连接而不是返回错误；非 WebSocket 探测请求则返回 `409` 和 `Terminal session is already attached`。若需要多标签页共用，可在新建与重连时带上相同的 `client_id` Query 参数，服务端会视为同一浏览器实例并允许接管。
 
-如果 `request_id` 不存在或已经超过 5 分钟，接口返回 `404` 和 `Terminal session not found`。此时不要继续使用旧 ID，需要重新创建会话并重新完成 2FA。
+如果 `request_id` 不存在或已经超过保留期，接口返回 `404` 和 `Terminal session not found`。此时不要继续使用旧 ID，需要重新创建会话并重新完成 2FA。
 
 #### 5.16.3 Agent 重连
 
-Agent WebSocket 断开后，服务器会保留会话 5 分钟，并向仍然在线的浏览器下发 `abort`，同时立即重新下发 `agent.terminal.request` 以唤醒 Agent 回连。
+Agent WebSocket 断开后，服务器会按会话保留时长（默认 **30 分钟**）保留会话，并向仍然在线的浏览器下发 `abort`，同时立即重新下发 `agent.terminal.request` 以唤醒 Agent 回连。
 
 恢复顺序是：
 
@@ -1717,70 +1877,73 @@ GET /api/clients/terminal?id=<request_id>
 规则：
 
 - Client Token 对应的 UUID 必须与会话目标节点一致。
-- 会话必须在 5 分钟保留期内，否则服务端下发 `terminate` 并返回 `404 Session not found`。
+- 会话必须在保留期内，否则服务端下发 `terminate` 并返回 `404 Session not found`。
 - Agent 重连不会创建新的终端会话或更换 `request_id`。
 - 浏览器尚未重新附加时，Agent 无法单独恢复会话。
 - 浏览器和 Agent 都重新连接后，服务端下发 `ready` 并恢复双向转发。
 
 #### 5.16.4 会话失效
 
-浏览器和 Agent 中任一侧断开后会启动 5 分钟清理计时；两侧在期限内重新连接时取消计时。超过 5 分钟仍未恢复时：
+浏览器和 Agent 中任一侧断开后会启动清理计时（默认 **30 分钟**）；两侧在期限内重新连接时取消计时。超过保留期仍未恢复时：
 
 - 删除服务器内存中的终端会话。
 - 向两端下发 `terminate` 并关闭连接。
 - 原 `request_id` 失效，后续重连返回 `404`。
 
-保留期内的会话可以通过 [终端会话恢复](#_14-12-终端会话恢复) 中的 RPC 列出并主动终止。
+保留期内的会话可以通过 [终端会话恢复与无头 PTY](#_14-12-终端会话恢复与无头-pty) 中的 RPC 列出并主动终止。
 
 ### 5.17 2FA
 
-#### 5.17.1 生成密钥与二维码
+:::warning 注意
+`/api/admin/2fa/*` 所有接口自 `1.7.0` 起**仅允许交互式用户会话访问**，使用 API Key 调用将返回 `403`。
+:::
 
-**接口：** `GET /api/admin/2fa/generate`
-
-返回 PNG 二维码，并设置 `2fa_secret` Cookie，有效期 30 分钟。
-
-```bash
-curl -s \
-  -H "Authorization: Bearer $KOMARI_API_KEY" \
-  -o qr.png \
-  "$BASE/api/admin/2fa/generate"
-```
-
-#### 5.17.2 启用 2FA
-
-**接口：** `POST /api/admin/2fa/enable?code=`
+| 方法     | 接口                                      | 说明                                                                 |
+| -------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| `GET`    | `/api/admin/2fa/status`                   | 获取当前用户 2FA 状态、启用/最近使用时间、剩余恢复码数及 `step_up_expires_at` |
+| `POST`   | `/api/admin/2fa/setup`                    | 发起绑定（10 分钟有效），返回 `setup_token`、`secret`、`manual_key`、`otpauth_url`、`qr_code`（Data URL） |
+| `GET`    | `/api/admin/2fa/generate`                 | 兼容旧版：返回 PNG 二维码并设置 30 分钟 `2fa_secret` Cookie           |
+| `POST`   | `/api/admin/2fa/enable`                   | 确认绑定：推荐 JSON `{ "setup_token": "...", "code": "123456" }`，也兼容旧版 `2fa_secret` Cookie + `?code=`；成功后返回 10 个一次性 `recovery_codes` 并授予 Step-Up |
+| `POST`   | `/api/admin/2fa/verify`                   | 单独执行 Step-Up 验证（JSON `code` / `2fa_code` 或 `X-2FA-Code`），返回 5 分钟 `step_up_expires_at` |
+| `DELETE` | `/api/admin/2fa/verify`                   | 主动撤销当前会话的 Step-Up 窗口                                       |
+| `POST`   | `/api/admin/2fa/recovery-codes/regenerate` | 重新生成 10 个一次性恢复码（要求 2FA，允许 Step-Up）                 |
+| `POST`   | `/api/admin/2fa/disable`                  | 停用 2FA（**严格验证**：不接受 Step-Up，接受新鲜 TOTP 或恢复码），成功后清空恢复码并吊销其他会话 |
 
 ```bash
-curl -s \
-  -H "Authorization: Bearer $KOMARI_API_KEY" \
-  -X POST "$BASE/api/admin/2fa/enable?code=123456"
-```
+# 发起绑定
+curl -s -b cookies.txt -X POST "$BASE/api/admin/2fa/setup"
 
-#### 5.17.3 停用 2FA
+# 确认绑定
+curl -s -b cookies.txt \
+  -X POST "$BASE/api/admin/2fa/enable" \
+  -H "Content-Type: application/json" \
+  -d '{"setup_token":"<setup-token>","code":"123456"}'
 
-**接口：** `POST /api/admin/2fa/disable`
-
-需要通过敏感操作 2FA 校验。
-
-```bash
-curl -s \
-  -H "Authorization: Bearer $KOMARI_API_KEY" \
+# 停用 2FA（不接受 Step-Up，需传新鲜 TOTP 或恢复码）
+curl -s -b cookies.txt \
   -X POST "$BASE/api/admin/2fa/disable" \
   -H "X-2FA-Code: 123456"
 ```
 
 ### 5.18 OAuth 绑定
 
-| 方法   | 接口                       | 说明                        |
-| ------ | -------------------------- | --------------------------- |
-| `GET`  | `/api/admin/oauth2/bind`   | `302` 跳转到 OAuth Provider |
-| `POST` | `/api/admin/oauth2/unbind` | 解绑外部账号                |
+:::warning 注意
+`/api/admin/oauth2/*` 仅允许交互式用户会话 + 2FA 二次确认（允许 Step-Up），使用 API Key 调用返回 `403`。
+:::
+
+| 方法   | 接口                       | 说明                                                                 |
+| ------ | -------------------------- | -------------------------------------------------------------------- |
+| `POST` | `/api/admin/oauth2/bind`   | 初始化绑定意图（5 分钟有效）并返回 JSON `{ "auth_url": "..." }`，由前端跳转 |
+| `POST` | `/api/admin/oauth2/unbind` | 解绑外部账号                                                         |
 
 ```bash
-curl -s \
-  -H "Authorization: Bearer $KOMARI_API_KEY" \
-  -X POST "$BASE/api/admin/oauth2/unbind"
+curl -s -b cookies.txt \
+  -X POST "$BASE/api/admin/oauth2/bind" \
+  -H "X-2FA-Code: 123456"
+
+curl -s -b cookies.txt \
+  -X POST "$BASE/api/admin/oauth2/unbind" \
+  -H "X-2FA-Code: 123456"
 ```
 
 ### 5.19 用户与 GeoIP
@@ -1814,9 +1977,13 @@ curl -s \
   }'
 ```
 
-#### 5.19.2 更新 GeoIP 数据库
+#### 5.19.2 更新 GeoIP 数据库与诊断测试
 
-**接口：** `POST /api/admin/update/mmdb`
+**接口：**
+
+- `POST /api/admin/update/mmdb`：更新本地 MMDB GeoIP 数据库
+- `GET /api/admin/test/geoip?ip=`：测试 GeoIP 查询（默认使用调用者 IP）
+- `POST /api/admin/test/sendMessage`：发送一条测试通知
 
 ```bash
 curl -s \
@@ -1906,7 +2073,7 @@ curl -s \
 | `GET` | `/api/admin/pprof/mutex`              | mutex profile       |
 | `GET` | `/api/admin/pprof/threadcreate`       | 线程创建 profile    |
 
-CPU profile 与 trace 支持 `seconds=1..30`；Runtime profile 可使用 `?format=text` 获取文本预览。
+CPU profile 与 trace 支持 `seconds=1..30`；Runtime profile 可使用 `?format=text` 获取文本预览。当文本输出超过 `256 KiB` 预览上限时，接口不再返回 `413`，而是返回 `200 text/plain` 的截断摘要（最多 `64 KiB` / `30` 条完整堆栈块），并附带响应头 `X-Pprof-Truncated: true` 与 `X-Pprof-Preview-Mode: summary`；需要完整分析请下载 `.pprof` 二进制文件。
 
 ```bash
 curl -s \
@@ -1918,6 +2085,41 @@ curl -s \
   -H "Authorization: Bearer $KOMARI_API_KEY" \
   "$BASE/api/admin/pprof/goroutine?format=text"
 ```
+
+### 5.22 API Key 管理
+
+:::warning 注意
+`/api/admin/api-keys*` **仅允许交互式用户会话访问**，使用 API Key 调用返回 `403`。
+:::
+
+| 方法     | 接口                             | 2FA 要求 | 说明                                                                 |
+| -------- | -------------------------------- | -------- | -------------------------------------------------------------------- |
+| `GET`    | `/api/admin/api-keys`            | 否       | 列出全部 API Key 与 MCP OAuth 授权（`source`: `"api_key"` / `"mcp_oauth"`），同时返回全部可用 `scopes` 定义 |
+| `POST`   | `/api/admin/api-keys`            | 是（允许 Step-Up） | 创建新 API Key（前缀 `kmk_`，仅返回一次明文 `secret`）；默认 `data_masking: true` |
+| `PATCH`  | `/api/admin/api-keys/:id`        | 变更 `scopes` 或关闭 `data_masking` 时要求 | 更新名称、描述、`scopes`、`allowed_ips`（仅 `api_key`）、`data_masking`、`enabled`、过期时间 |
+| `POST`   | `/api/admin/api-keys/:id/rotate` | 是（允许 Step-Up） | 轮换 API Key 密钥并仅返回一次新 `secret`（`mcp_oauth` 授权不支持轮换，需撤销后重新授权） |
+| `DELETE` | `/api/admin/api-keys/:id`        | 否       | 删除 API Key 或撤销 MCP OAuth 授权                                   |
+
+创建示例：
+
+```bash
+curl -s -b cookies.txt \
+  -X POST "$BASE/api/admin/api-keys" \
+  -H "Content-Type: application/json" \
+  -H "X-2FA-Code: 123456" \
+  -d '{
+    "name": "readonly-monitor",
+    "description": "CI diagnostics",
+    "scopes": ["nodes:read", "tasks:read"],
+    "allowed_ips": ["203.0.113.0/24"],
+    "data_masking": true,
+    "expires_in_days": 90
+  }'
+```
+
+支持字段：`expires_in_days`（`<= 0` 表示不设置过期）、`expires_at`（RFC3339 时间戳）以及更新/轮换时的 `clear_expiration: true`。
+
+MCP 与 OAuth 2.1 相关端点见 [16. MCP（Streamable HTTP 与 OAuth 2.1）](#_16-mcp-streamable-http-与-oauth-2-1)。
 
 ## 6. 引导模式接口
 
@@ -2203,6 +2405,8 @@ HTTP RPC 使用与 REST 相同的身份识别顺序：
 API Key > session_token Cookie > Client Token > 匿名访问
 ```
 
+`/api/mcp` 额外接受 MCP OAuth 2.1 访问令牌（`Authorization: Bearer kmo_at_...`），其鉴权、Scope 与数据脱敏模型与 scoped API Key 相同，但限流桶独立于普通 API Key。
+
 Client Token 支持：
 
 ```text
@@ -2212,7 +2416,7 @@ Authorization: Bearer <client-token>
 body.params.token
 ```
 
-### 9.2 角色
+### 9.2 角色、Scope 与数据脱敏
 
 | 角色     | 等级 | 说明       |
 | -------- | ---- | ---------- |
@@ -2233,6 +2437,36 @@ body.params.token
 | `admin:*`  | `admin`  |
 | `*`        | `admin`  |
 
+#### API Key Scope
+
+`admin:*` 方法除角色外还会检查 API Key 的 `scopes`（未显式登记的方法默认要求 `*`）：
+
+| Scope                 | 分组            | 隐含 Scope    | 危险操作 |
+| --------------------- | --------------- | ------------- | -------- |
+| `nodes:read`          | `nodes`         | -             | 否       |
+| `nodes:write`         | `nodes`         | `nodes:read`  | 否       |
+| `tasks:read`          | `tasks`         | -             | 否       |
+| `tasks:write`         | `tasks`         | `tasks:read`  | 否       |
+| `exec:run`            | `operations`    | -             | 是       |
+| `terminal:access`     | `operations`    | -             | 是       |
+| `notifications:read`  | `notifications` | -             | 否       |
+| `notifications:write` | `notifications` | `notifications:read` | 否 |
+| `system:read`         | `system`        | -             | 否       |
+| `system:write`        | `system`        | `system:read` | 是       |
+| `*`                   | `admin`         | 以上全部      | 是       |
+
+以下 RPC 方法为 **`UserSessionOnly`**（仅交互式管理员会话可调用，即使持有 `*` 的 API Key 也被拒绝）：
+
+```text
+admin:dbTables
+admin:dbQuery
+admin:dbExec
+```
+
+#### 数据脱敏（`data_masking`）
+
+当调用方 API Key 或 MCP OAuth 授权开启 `data_masking`（新建默认 `true`）时，RPC 响应（含错误信息）会递归脱敏：密钥/令牌/密码、`remark`、`script`、`body`、`headers`、IP/CIDR、DSN、URL、自由文本中的私钥/Bearer/`kmk_` 密钥/IP 字面量以及 `columns/rows` 表格结果均会被替换为 `[REDACTED]` 或掩码形式（如 `203.*.*.*`）。唯一例外是 `admin:fileCreateTransferToken`（需要向调用方返回可用临时传输令牌与 URL）。
+
 ### 9.3 私有站点限制
 
 在 RPC2 Dispatcher 内部，私有站点白名单允许匿名调用：
@@ -2243,20 +2477,21 @@ public:getPublicSettings
 public:getVersion
 ```
 
-持有有效 `temp_key` 的匿名访客可继续调用 `public:*` 方法。但通过 HTTP/WS 访问 `/api/rpc2` 时，请求会先经过全局 `PrivateSiteMiddleware`，因此匿名访客仍需携带有效 `temp_key` Cookie 或先完成登录。
+持有有效 `temp_key` 的匿名访客可继续调用 `public:*` 方法。但通过 HTTP/WS 访问 `/api/rpc2` 时，请求会先经过全局 `PrivateSiteMiddleware`，因此匿名访客仍需携带有效 `temp_key` Cookie 或先完成登录。`/api/mcp`、`/api/mcp/oauth/`、`/.well-known/oauth-`、`/.well-known/openid-configuration` 在全局白名单中放行，由各自处理器校验 `mcp_enabled` 与鉴权信息。
 
 ### 9.4 敏感操作
 
-当前敏感方法：
+当前敏感 RPC 方法：
 
 ```text
 admin:exec
 admin:getAgentStartupConfig
+admin:dbExec
 ```
 
-`admin:getAgentStartupConfig` 需要 Komari `1.6.0` 及以上版本。该方法返回 Agent 的完整启动参数（含凭据），因此按敏感操作处理。
-
-管理员调用时还需要有效 2FA code。API Key 调用和未启用 2FA 的管理员账号不需要额外 code。
+- `admin:getAgentStartupConfig` 需要 Komari `1.6.0` 及以上版本，返回 Agent 完整启动参数（含凭据），按敏感操作处理。
+- `admin:dbExec` 在 `1.7.0` 起标记为敏感操作且仅限交互式管理员会话。
+- 管理员调用敏感方法时需通过 2FA 验证（允许 5 分钟 Step-Up 宽限窗口）。具备对应 Scope 的 API Key 调用 `admin:exec` / `admin:getAgentStartupConfig` 时豁免 2FA；未启用 2FA 的管理员账号也不需要额外 code。
 
 2FA code 查找顺序：
 
@@ -2892,6 +3127,8 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 
 #### `admin:orderClients`
 
+支持直接传 `{ "<uuid>": <weight> }` 或包裹对象 `{ "order": { "<uuid>": <weight> } }`。
+
 ```json
 {
   "jsonrpc": "2.0",
@@ -2904,12 +3141,23 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 }
 ```
 
+#### 流量周期与校准 RPC
+
+| 方法                              | 参数                                                                                              | 返回                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `admin:getClientTraffic`          | `{ uuid, check_agent_config? }`                                                                   | 周期配置、当前用量、配额与可选 Agent `month_rotate` 检测结果 |
+| `admin:updateClientTrafficConfig` | `{ uuid, mode, reset_day?, reset_time?, interval_days?, anchor_date?, anchor_at?, timezone?, traffic_limit?, traffic_limit_type?, preserve_current_usage? }` | `null` |
+| `admin:calibrateClientTraffic`    | `{ uuid, target_up?, target_down?, target_total?, delta_up?, delta_down?, suppress_alert?, note? }` | `{ before, after, calibration }`     |
+| `admin:resetClientTrafficCycle`   | `{ uuid, note? }`                                                                                 | `null`                               |
+
+`reset_time` 为月周期重置时间（严格 `HH:mm:ss`，默认 `"00:00:00"`）；`mode` 取值 `agent`、`monthly`、`fixed_days`、`manual`。详细约束见 [5.1.8 流量周期与校准](#_5-1-8-流量周期与校准)。
+
 ### 14.2 会话与设置
 
 | 方法                       | 参数              | 返回                                         |
 | -------------------------- | ----------------- | -------------------------------------------- |
-| `admin:getSessions`        | -                 | `{ current, data: Session[] }`               |
-| `admin:deleteSession`      | `{ session }`     | `null`                                       |
+| `admin:getSessions`        | -                 | `{ current: "sess_...", data: SessionInfo[] }` |
+| `admin:deleteSession`      | `{ session \| id }` | `null`                                     |
 | `admin:deleteAllSessions`  | -                 | `null`                                       |
 | `admin:getSettings`        | -                 | 设置对象                                     |
 | `admin:editSettings`       | 部分设置键值      | `null` 或 `{ restart_required, guide_path }` |
@@ -2921,7 +3169,7 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
   "jsonrpc": "2.0",
   "method": "admin:deleteSession",
   "params": {
-    "session": "<session-token>"
+    "session": "sess_0123456789abcdef01234567"
   },
   "id": 1
 }
@@ -2943,14 +3191,14 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 
 ### 14.3 远程任务
 
-| 方法                           | 参数                              | 返回                                   |
-| ------------------------------ | --------------------------------- | -------------------------------------- |
-| `admin:getTasks`               | -                                 | 任务及结果列表                         |
-| `admin:getTaskById`            | `{ task_id }`                     | 单条任务                               |
-| `admin:getTasksByClientId`     | `{ uuid }`                        | 节点任务列表                           |
-| `admin:getTaskResultsByTaskId` | `{ task_id }`                     | 结果列表                               |
-| `admin:getSpecificTaskResult`  | `{ task_id, uuid }`               | 单条结果                               |
-| `admin:exec`                   | `{ command, clients, 2fa_code? }` | `{ task_id, clients, queued_clients }` |
+| 方法                           | 参数                                                         | 返回                                                                               |
+| ------------------------------ | ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `admin:getTasks`               | -                                                            | 任务及结果列表                                                                     |
+| `admin:getTaskById`            | `{ task_id }`                                                | 单条任务                                                                           |
+| `admin:getTasksByClientId`     | `{ uuid }`                                                   | 节点任务列表                                                                       |
+| `admin:getTaskResultsByTaskId` | `{ task_id }`                                                | 结果列表                                                                           |
+| `admin:getSpecificTaskResult`  | `{ task_id, uuid }`                                          | 单条结果                                                                           |
+| `admin:exec`                   | `{ command, clients, wait_seconds?, max_output_bytes?, 2fa_code? }` | 异步：`{ task_id, clients, queued_clients }`；同步额外含 `offline_clients`, `completed`, `timed_out`, `results` |
 
 执行命令：
 
@@ -2988,7 +3236,7 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 | `admin:deletePingTask`  | `{ id: number[] }`                                        | `null`        |
 | `admin:editPingTask`    | `{ tasks: PingTask[] }`                                   | `null`        |
 | `admin:getAllPingTasks` | -                                                         | `PingTask[]`  |
-| `admin:orderPingTask`   | `{ [id]: weight }`                                        | `null`        |
+| `admin:orderPingTask`   | `{ [id]: weight }` 或 `{ order: { [id]: weight } }`       | `null`        |
 
 ```json
 {
@@ -3014,9 +3262,9 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 | `admin:getNotificationChannelConfiguration`| `{ id }`                  | `{ configuration, data }`       |
 | `admin:setNotificationChannelConfiguration`| `{ id, data }`            | `null`                          |
 | `admin:listOfflineNotifications`           | -                         | `OfflineNotification[]`         |
-| `admin:editOfflineNotification`            | `OfflineNotification[]`   | `null`                          |
-| `admin:enableOfflineNotification`          | `string[]`                | `null`                          |
-| `admin:disableOfflineNotification`         | `string[]`                | `null`                          |
+| `admin:editOfflineNotification`            | `OfflineNotification[]` 或 `{ notifications: [...] }` | `null`                      |
+| `admin:enableOfflineNotification`          | `string[]` 或 `{ uuids: string[] }`       | `null`                          |
+| `admin:disableOfflineNotification`         | `string[]` 或 `{ uuids: string[] }`       | `null`                          |
 | `admin:sendNotification`                   | `{ event: EventMessage }` | `null`                          |
 
 保存通知渠道配置：
@@ -3076,11 +3324,15 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 
 ### 14.7 数据库
 
+:::warning 注意
+`admin:dbQuery`、`admin:dbExec`、`admin:dbTables` **仅限交互式管理员会话调用**（所有 API Key 均被拒绝）；其中 `admin:dbExec` 为敏感操作（要求 2FA，允许 Step-Up）。
+:::
+
 | 方法                    | 参数                                | 返回             |
 | ----------------------- | ----------------------------------- | ---------------- |
 | `admin:getDatabaseSize` | -                                   | 主库与监控库容量 |
 | `admin:vacuumDatabase`  | -                                   | 回收空间结果     |
-| `admin:dbQuery`         | `{ database?, sql, args?, limit? }` | 查询结果         |
+| `admin:dbQuery`         | `{ database?, sql, args?, limit? }` | 查询结果（单语句只读 `SELECT`/`WITH`/`EXPLAIN`/`VALUES`/`SHOW`/`DESCRIBE`/`DESC`，走只读连接） |
 | `admin:dbExec`          | `{ database?, sql, args? }`         | 执行结果         |
 | `admin:dbTables`        | `{ database? }`                     | 表名列表         |
 
@@ -3222,22 +3474,28 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 | `admin:fileCopy`      | `{ uuid, source, destination }`              | Agent 操作结果     | 复制文件                |
 | `admin:fileChmod`     | `{ uuid, path, mode }`                       | Agent 操作结果     | 修改权限                |
 | `admin:fileChown`     | `{ uuid, path, uid?, gid?, owner?, group? }` | Agent 操作结果     | 修改属主或属组          |
-| `admin:fileSearch`    | `{ uuid, path, query, content? }`            | 搜索结果           | 搜索路径或文件内容      |
+| `admin:fileSearch`              | `{ uuid, path, query, content? }`                    | 搜索结果                 | 搜索路径或文件内容                                               |
+| `admin:fileRead`                | `{ uuid, path, offset?, limit?, encoding? }`         | `{ path, offset, bytes_read, total_size, eof, encoding, utf8_valid?, content }` | 有界读取（默认 `64 KiB`、上限 `1 MiB`；负 `offset` 从末尾读取；`utf8`/`base64`） |
+| `admin:fileWrite`               | `{ uuid, path, content, encoding? }`                 | `{ path, bytes_written, encoding }` | 写入/覆盖小文件（上限 `4 MiB`；`utf8`/`base64`）                 |
+| `admin:fileCreateTransferToken` | `{ uuid, path, action?, ttl_seconds? }`              | `{ token, action, uuid, path, expires_in, expires_at, url, relative_url, max_upload_bytes, recommended_chunk_size, guide }` | 生成临时 HTTP 上传/下载令牌（默认 `1800s`，范围 `10..86400`）     |
 
 参数约束：
 
-| 方法                  | 约束                                                                  |
-| --------------------- | --------------------------------------------------------------------- |
-| `admin:fileListRoots` | `uuid` 必填                                                           |
-| `admin:fileList`      | `uuid`、非空 `path` 必填                                              |
-| `admin:fileStat`      | `uuid`、非空 `path` 必填                                              |
-| `admin:fileMkdir`     | `uuid`、非空 `path` 必填；`mode` 可选                                 |
-| `admin:fileDelete`    | `uuid`、非空 `path` 必填                                              |
-| `admin:fileMove`      | `uuid`、非空 `source`、非空 `destination` 必填                        |
-| `admin:fileCopy`      | `uuid`、非空 `source`、非空 `destination` 必填                        |
-| `admin:fileChmod`     | `uuid`、非空 `path`、非空 `mode` 必填                                 |
-| `admin:fileChown`     | `uuid`、非空 `path` 必填；`uid`、`gid`、`owner`、`group` 至少提供一个 |
-| `admin:fileSearch`    | `uuid`、非空 `path`、非空 `query` 必填；`content` 可选                |
+| 方法                            | 约束                                                                  |
+| ------------------------------- | --------------------------------------------------------------------- |
+| `admin:fileListRoots`           | `uuid` 必填                                                           |
+| `admin:fileList`                | `uuid`、非空 `path` 必填                                              |
+| `admin:fileStat`                | `uuid`、非空 `path` 必填                                              |
+| `admin:fileMkdir`               | `uuid`、非空 `path` 必填；`mode` 可选                                 |
+| `admin:fileDelete`              | `uuid`、非空 `path` 必填                                              |
+| `admin:fileMove`                | `uuid`、非空 `source`、非空 `destination` 必填                        |
+| `admin:fileCopy`                | `uuid`、非空 `source`、非空 `destination` 必填                        |
+| `admin:fileChmod`               | `uuid`、非空 `path`、非空 `mode` 必填                                 |
+| `admin:fileChown`               | `uuid`、非空 `path` 必填；`uid`、`gid`、`owner`、`group` 至少提供一个 |
+| `admin:fileSearch`              | `uuid`、非空 `path`、非空 `query` 必填；`content` 可选                |
+| `admin:fileRead`                | `uuid`、非空 `path` 必填；`encoding` 为 `utf8` 或 `base64`            |
+| `admin:fileWrite`               | `uuid`、非空 `path`、`content` 必填；解码后不超过 `4 MiB`             |
+| `admin:fileCreateTransferToken` | `uuid`、非空 `path` 必填；`action` 为 `download` 或 `upload`          |
 
 #### 14.11.2 列出根目录
 
@@ -3422,11 +3680,11 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 
 文件内容上传、下载与预览令牌使用 HTTP 接口，见 [HTTP 节点文件管理](#_5-15-节点文件管理)。
 
-### 14.12 终端会话恢复
+### 14.12 终端会话恢复与无头 PTY
 
-用于列出和清理浏览器侧已断开、但服务端仍在 5 分钟保留期内的终端会话。会话本身的建立与重连见 [节点终端](#_5-16-节点终端)。
+用于列出和清理浏览器侧已断开、但服务端仍在保留期内的终端会话（自 `1.7.0` 起默认 **30 分钟**，可按会话自定义 `10s`–`24h`）。会话本身的建立与重连见 [节点终端](#_5-16-节点终端)。
 
-这两个方法需要 Komari `1.6.2` 及以上版本。
+这两个恢复方法需要 Komari `1.6.2` 及以上版本；无头 PTY 方法需要 Komari `1.7.0` 及以上版本。
 
 #### `admin:listRecoverableTerminalSessions`
 
@@ -3468,10 +3726,11 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 
 **参数：**
 
-| 字段          | 类型       | 必填 | 说明               |
-| ------------- | ---------- | ---- | ------------------ |
-| `request_ids` | `string[]` | 否   | 要终止的会话 ID 列表 |
-| `request_id`  | `string`   | 否   | 要终止的单个会话 ID |
+| 字段          | 类型       | 必填 | 说明                                                               |
+| ------------- | ---------- | ---- | ------------------------------------------------------------------ |
+| `request_ids` | `string[]` | 否   | 要终止的会话 ID 列表                                               |
+| `request_id`  | `string`   | 否   | 要终止的单个会话 ID                                                |
+| `client_id`   | `string`   | 否   | 可选浏览器实例 ID，用于允许终止仍附着在同一标签页上的半开连接会话  |
 
 `request_ids` 与 `request_id` 至少提供一个，两者可同时使用。
 
@@ -3489,6 +3748,20 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 **返回：** `{ terminated: string[] }`，仅包含实际被终止的会话 ID。
 
 终止是不可恢复的：服务端会向仍然在线的 Agent 发送 `terminate` 并关闭连接，该 `request_id` 立即失效，后续重连返回 `404`。
+
+#### 无头交互终端（Headless PTY）
+
+面向脚本与 AI Agent（如 MCP `terminal` 工具）的持久化交互终端会话，无需浏览器 WebSocket；均要求 `terminal:access` Scope：
+
+| 方法                  | 主要参数                                                                                                              | 返回                          |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `admin:terminalOpen`  | `{ uuid, keepalive_seconds?, cols?, rows?, shell_integration?, wait_ready_seconds? }`                                 | `HeadlessSessionSnapshot`     |
+| `admin:terminalInput` | `{ request_id, input?, append_newline?, ctrl?, cols?, rows?, wait_ms?, idle_ms?, strip_ansi?, keepalive_seconds? }`   | `HeadlessReadResult`          |
+| `admin:terminalRead`  | `{ request_id, cursor?, max_bytes?, wait_ms?, idle_ms?, strip_ansi?, keepalive_seconds? }`                            | `HeadlessReadResult`          |
+| `admin:terminalClose` | `{ request_id }`                                                                                                      | `{ closed, request_id }`      |
+| `admin:terminalList`  | `{ uuid? }`                                                                                                           | `{ sessions: HeadlessSessionSnapshot[] }` |
+
+默认值与限制：`keepalive_seconds` 默认 `1800`（`10..86400`），`cols` 默认 `120`（`10..500`），`rows` 默认 `36`，`shell_integration` 默认 `false`，`wait_ready_seconds` 默认 `10`（上限 `30`），输出环形缓冲上限 `2 MiB`，`max_bytes` 默认 `65536`（上限 `524288`），`wait_ms` 上限 `30000`，`idle_ms` 默认 `250`，`strip_ansi` 默认 `true`。`HeadlessReadResult` 同时返回最新 `meta`（若 Agent 支持 `meta` 控制帧）。
 
 ### 14.13 Agent 配置与版本
 
@@ -3561,9 +3834,9 @@ Admin 方法仅管理员可调用。下列示例均可通过 `/api/rpc2`、sessi
 
 Agent v2 使用 `POST /api/clients/v2/rpc` 或 `GET /api/clients/v2/rpc` WebSocket。其 JSON-RPC 包络与 `/api/rpc2` 相同，但方法属于 Agent 协议，不是 `admin:*` 或 `public:*` ACL 命名空间。
 
-> 行为基线：`komari-monitor/komari-agent` `1.6.20`，提交 `efe34d5dcb1ce831cffb2b534b9385d1768fbb1f`。
+> 行为基线：`komari-monitor/komari-agent` `main` 提交 `90ce9ce`（`release/prep-1.7.0`；上一正式 tag 为 `1.6.20`）。
 >
-> 仍需兼容 `1.5.10`：该版本缺少 `agent.startupConfig`、`agent.switchVersion` 与终端控制帧，见各小节标注。
+> 仍需兼容 `1.6.20`（默认 5 分钟终端保留、无 `meta` 帧与 Shell Integration）与 `1.5.10`（额外缺少 `agent.startupConfig`、`agent.switchVersion` 与终端控制帧），见各小节标注。
 
 ### 15.1 传输模式
 
@@ -3805,7 +4078,7 @@ Server 下发的普通通知通常不带 `id`；需要结果的事件由 Agent �
 | ------------------------ | ------------------------------------------ | --------------------------------------------------- | --------------------- |
 | `agent.exec`             | `{ task_id, command }`                     | Unix 使用 `sh -s`；Windows 使用临时 PowerShell 脚本 | `agent.taskResult`    |
 | `agent.ping`             | `{ ping_task_id, ping_type, ping_target }` | 执行 `icmp`、`tcp` 或 `http` 探测                   | `agent.pingResult`    |
-| `agent.terminal.request` | `{ request_id }`                           | 连接 `/api/clients/terminal?...&id=<request_id>`    | 通过终端 WebSocket 流 |
+| `agent.terminal.request` | `{ request_id, shell_integration?, retention_seconds? }` | 连接 `/api/clients/terminal?...&id=<request_id>` | 通过终端 WebSocket 流 |
 | `agent.file`             | `{ uuid, request_id, op, args? }`          | 执行文件控制操作                                    | `agent.file.result`   |
 | `agent.startupConfig`    | `{ request_id }`                           | 回传本进程的全部生效启动参数                        | `agent.startupConfig.result` |
 | `agent.switchVersion`    | `{ version }`                              | 下载并替换二进制，随后重启进程                      | 无                    |
@@ -3857,10 +4130,14 @@ Ping 类型行为：
   "jsonrpc": "2.0",
   "method": "agent.terminal.request",
   "params": {
-    "request_id": "0e9f95c9f7f34b27a0ec85a818fec2b3"
+    "request_id": "0e9f95c9f7f34b27a0ec85a818fec2b3",
+    "shell_integration": true,
+    "retention_seconds": 1800
   }
 }
 ```
+
+`shell_integration` 与 `retention_seconds` 为可选字段（`1.7.0` 起下发；旧 Agent 会忽略）。
 
 #### `agent.startupConfig`
 
@@ -4156,7 +4433,24 @@ Agent 连接终端 WebSocket 后，浏览器与 Agent 之间的数据帧如下�
 
 服务端 → Agent：`resize`、`heartbeat`、`abort`、`terminate`。
 
-Agent → 服务端：`heartbeat`（带 `id` 时原样回显，用于端到端 RTT）、`terminate`（PTY 结束，如用户 `exit`）。
+Agent → 服务端：`heartbeat`（带 `id` 时原样回显，用于端到端 RTT）、`meta`（`1.7.0` 起可选上报前台进程与 Shell 元数据，服务端原样透传给浏览器并记录到无头会话）、`terminate`（PTY 结束，如用户 `exit`）。
+
+`meta` 帧示例：
+
+```json
+{
+  "type": "meta",
+  "meta": {
+    "pid": 1234,
+    "shell": "/bin/bash",
+    "cmdline": "/bin/bash -l",
+    "fg_pid": 5678,
+    "fg_process": "htop",
+    "cwd": "/root",
+    "shell_integration": true
+  }
+}
+```
 
 消息语义：
 
@@ -4167,19 +4461,20 @@ Agent → 服务端：`heartbeat`（带 `id` 时原样回显，用于端到端 R
 | `abort`     | 服务端 → 存活方  | 对端意外断开，会话进入保留期，等待重连                   |
 | `terminate` | 任意方向         | 会话终态，立即关闭且不再重连                             |
 | `heartbeat` | 双向             | 保活；Agent 带 `id` 回显时可用于 RTT 测量                |
+| `meta`      | Agent → 浏览器   | 透传 PTY 前台进程、工作目录与 Shell Integration 状态     |
 | `resize`    | 浏览器 → Agent   | 调整 PTY 窗口尺寸                                        |
 
 Agent 返回终端输出时统一使用 WebSocket 二进制帧，不包装为 JSON。
 
 断线处理：
 
-- Agent 侧保留同一 `request_id` 的 PTY 5 分钟。
+- 自 `1.7.0` 起，Server 与 Agent 均默认保留同一 `request_id` 的 PTY **30 分钟**，且支持通过 `retention_seconds` / `keepalive_seconds`（`10s`–`24h`）按会话自定义；`1.6.20` 固定为 5 分钟。
 - Agent 重连同一 `request_id` 时重附着原 PTY，并关闭旧连接。
-- 浏览器侧断开后也会保留同一 `request_id` 5 分钟。
+- 浏览器侧断开后也会按同一保留时长保留 `request_id`。
 - 浏览器恢复时先重连，Server 重新下发 `agent.terminal.request`，之后 Agent 才重连终端 WebSocket。
 - `heartbeat` 只用于保活，不写入终端；`terminate` 会触发会话关闭和 PTY 清理。
 
-Agent `1.5.10` 与 `1.5.11` 同样会保留 PTY 5 分钟并支持重附着，但不识别 `abort`、`assigned`、`ready`，也不会主动发送 `heartbeat`。与这类 Agent 通信时，断线恢复完全依赖服务端重新下发 `agent.terminal.request`，浏览器侧不会收到来自 Agent 的保活信号。
+Agent `1.5.10` 与 `1.5.11` 同样会保留 PTY 5 分钟并支持重附着，但不识别 `abort`、`assigned`、`ready`、`meta`，也不会主动发送 `heartbeat`。与这类 Agent 通信时，断线恢复完全依赖服务端重新下发 `agent.terminal.request`，浏览器侧不会收到来自 Agent 的保活信号。
 
 ### 15.7 网络测试支持状态
 
@@ -4195,3 +4490,78 @@ Server 已定义以下网络测试协议：
 Agent 的 `server/websocket.go` 目前没有上述事件分支。收到这些方法时会记录 `unknown v2 event method`，并且不会产生 `agent.taskResult`、`agent.file.result` 或其他回复。
 
 因此这些方法只能视为 Server 端预留协议。在 Agent 实现并发布对应版本前，不应将其视为可用功能。
+
+## 16. MCP（Streamable HTTP 与 OAuth 2.1）
+
+Komari `1.7.0` 新增无状态 Streamable HTTP MCP 入口，`main` 进一步新增标准 OAuth 2.1 授权（支持 RFC 7591 动态客户端注册与 CIMD）。所有 MCP 与 OAuth 2.1 端点均受设置项 `mcp_enabled`（默认 `false`）门控，关闭时 `/api/mcp` 返回 `403`、元数据端点返回 `404`。
+
+### 16.1 传输入口与鉴权
+
+**入口：** `/api/mcp`
+
+| 方法     | 行为                                                                       |
+| -------- | -------------------------------------------------------------------------- |
+| `POST`   | 处理单条或批量 JSON-RPC 2.0 MCP 消息；通知类请求返回 `202`                 |
+| `GET`    | 返回 `405 Method Not Allowed`（无状态端点不提供 SSE 流；附带 `Allow: POST, DELETE`） |
+| `DELETE` | 校验鉴权后返回 `204 No Content`                                            |
+
+- 支持的 `MCP-Protocol-Version`：`2025-11-25`、`2025-06-18`、`2025-03-26`（默认）、`2024-11-05`。
+- 请求体上限：`8 MiB`。
+- 鉴权方式：`Authorization: Bearer <token>`，同时接受普通 API Key（`kmk_...`）与 MCP OAuth 2.1 访问令牌（`kmo_at_...`）。未通过鉴权时返回 `401` 与 `WWW-Authenticate` 头。
+- 限流：MCP OAuth token 与普通 API Key 拥有独立的 IP 失败限流桶（`30` 次 / `5` 分钟）。
+- 支持的 MCP 方法：`initialize`、`ping`、`tools/list`、`tools/call`、`prompts/list`、`prompts/get`、`resources/list`（返回空列表）。
+
+### 16.2 对外工具与 Prompts
+
+`tools/list` 仅按当前调用方的 Scope 暴露以下精简工具集（其他已注册业务 RPC 仍可通过 `rpc_call` 或旧工具名调用）：
+
+| 工具名              | 映射方法 / 说明                                                                   |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `list_nodes`        | `common:getNodes`                                                                 |
+| `get_node`          | `admin:getClient`                                                                 |
+| `get_status`        | `common:getNodesLatestStatus`                                                     |
+| `get_traffic`       | `admin:getClientTraffic`                                                          |
+| `update_node`       | `admin:editClient`                                                                |
+| `query_metrics`     | `public:queryMetrics`                                                             |
+| `list_metrics`      | `public:listMetricDefinitions`                                                    |
+| `get_ping_records`  | `public:getPingRecords`                                                           |
+| `list_ping_tasks`   | `public:getPublicPingTasks`                                                       |
+| `exec`              | `admin:exec`（默认 `wait_seconds=20`、`max_output_bytes=65536`；`0` 为异步）      |
+| `read_file`         | `admin:fileRead`                                                                  |
+| `write_file`        | `admin:fileWrite`                                                                 |
+| `transfer_file`     | `admin:fileCreateTransferToken`                                                   |
+| `get_task`          | `admin:getTaskById`                                                               |
+| `get_settings`      | `admin:getSettings`                                                               |
+| `update_settings`   | `admin:editSettings`                                                              |
+| `get_logs`          | `admin:getLogs`                                                                   |
+| `send_notification` | `admin:sendNotification`                                                          |
+| `terminal`          | 通过 `action` 聚合 `open` / `input` / `read` / `close` / `list` / `list_recoverable` / `terminate` |
+| `rpc_call`          | `action`: `list`（按名称或摘要搜索已授权方法）、`describe`（查看 Schema）、`call`（默认，调用任意已授权 RPC） |
+
+内置 Prompts（按权限可见）：
+
+- `node-diagnostics`：节点诊断流程（可选参数 `uuid`）
+- `large-file-transfer`：通过临时 `preview_token` 分片/直传大文件指引（参数 `uuid`、`path`、`action`）
+- `interactive-shell`：使用无头持久化 `terminal` 会话的操作指引（参数 `uuid`）
+
+### 16.3 OAuth 2.1 发现与授权端点
+
+| 方法   | 路径                                                                                  | 说明                                                                   |
+| ------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET`  | `/.well-known/oauth-protected-resource`、`/.well-known/oauth-protected-resource/api/mcp` | RFC 9728 受保护资源元数据（`resource: <origin>/api/mcp`） |
+| `GET`  | `/.well-known/oauth-authorization-server`、`/.well-known/oauth-authorization-server/api/mcp`、`/.well-known/openid-configuration`、`/.well-known/openid-configuration/api/mcp` | RFC 8414 / OIDC 发现兼容元数据 |
+| `POST` | `/api/mcp/oauth/register`                                                             | RFC 7591 动态客户端注册（DCR）；限流 `20` 次/分钟/IP，请求体上限 `64 KiB` |
+| `GET`  | `/api/mcp/oauth/authorize`                                                            | 校验授权请求（强制 `response_type=code`、PKCE `S256`），重定向至 `/mcp/authorize` 同意页 |
+| `GET`  | `/api/mcp/oauth/authorize/info`                                                       | 同意页拉取客户端与 Scope 元数据（要求交互式用户会话）                  |
+| `POST` | `/api/mcp/oauth/decision`                                                             | 提交批准/拒绝决策（要求交互式用户会话；批准时校验 2FA，允许 Step-Up）  |
+| `POST` | `/api/mcp/oauth/token`                                                                | 交换授权码或刷新令牌（支持 `authorization_code` + PKCE `S256`、`refresh_token` 轮换） |
+| `POST` | `/api/mcp/oauth/revoke`                                                               | RFC 7009 撤销令牌                                                      |
+
+主要参数与默认值：
+
+- **Token 前缀**：访问令牌 `kmo_at_`、刷新令牌 `kmo_rt_`、DCR 客户端 ID `kmc_`、客户端密钥 `kms_`。
+- **有效期**：授权码 `60s`、访问令牌 `3600s`（1 小时）、默认刷新令牌 `30 天`（同意页传入 `expires_in_days <= 0` 时不设过期时间）。
+- **认证方法**：支持 `none`、`client_secret_post`、`client_secret_basic`。
+- **默认 Scope 与脱敏**：同意页默认勾选 `nodes:read`、`tasks:read`、`notifications:read`、`system:read`，且默认开启 **`data_masking: true`**。
+- **CIMD 支持**：已声明 `client_id_metadata_document_supported: true`，允许 HTTPS Client ID Metadata Document（内置 SSRF 公网 IP 校验、缓存 `10m` / 最多 `256` 条、响应上限 `64 KiB`、最多 `3` 次重定向、超时 `5s`）。
+- **授权管理**：已签发的 OAuth 授权会合并展示在 `GET /api/admin/api-keys` 中（`source: "mcp_oauth"`），支持修改名称/Scope/脱敏/启停/过期时间及撤销删除，不支持 `rotate`。

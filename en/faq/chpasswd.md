@@ -116,4 +116,4 @@ Back up the `data` directory before modifying the database.
   - Binary deployment: watch the terminal output when Komari starts.
   - Docker: use `docker logs komari`.
 - **Still stuck?**
-  - Copy the error message from your terminal and ask [here](https://github.com/komari-monitor/komari/issues/new?template=general_issue.md).
+  - Copy the error message from your terminal and ask [here](https://github.com/komari-monitor/komari/issues/new?template=question.yml).

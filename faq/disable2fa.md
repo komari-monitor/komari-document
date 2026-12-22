@@ -51,4 +51,4 @@ docker exec komari /app/komari disable-2fa
 
 ## 验证与生效
 
-成功执行后终端会输出 `2FA has been disabled.` 和 `Please restart the server to apply the changes.`。请重启 Komari 服务或容器（`docker restart komari`）使修改生效。修改数据库前建议先备份 `data` 目录。
+成功执行后终端会输出 `2FA has been disabled.` 和 `Please restart the server to apply the changes.`。该命令会同时清空 2FA 密钥、启用/使用记录、防重放步进以及全部一次性恢复码。请重启 Komari 服务或容器（`docker restart komari`）使修改生效。修改数据库前建议先备份 `data` 目录。

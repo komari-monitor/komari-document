@@ -120,7 +120,7 @@ Komari 需要一个地方来保存它的数据（比如你的设置和记录）�
   - 云服务器的话，登录云服务商的控制台，找你的服务器公网 IP。
 
 - **还是搞不定？**
-  - 在终端里运行 `docker logs komari` 把错误信息复制下来，在[这里](https://github.com/komari-monitor/komari/issues/new?template=general_issue.md)提问。
+  - 在终端里运行 `docker logs komari` 把错误信息复制下来，在[这里](https://github.com/komari-monitor/komari/issues/new?template=question.yml)提问。
 
 
 ## 小提示

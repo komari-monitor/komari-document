@@ -68,8 +68,21 @@ sudo systemctl status komari
 
 ## Agent Updates
 
-- If auto update is enabled, the agent checks for updates periodically.
-- If auto update is disabled, rerun the agent install command to update it.
+- If auto update is enabled, the agent checks for updates periodically (every 6 hours).
+- If auto update is disabled, run the built-in manual update subcommand (replaces only the binary while preserving existing service configuration and startup flags; restart the `komari-agent` service afterwards):
+
+```bash
+# Upgrade to the latest stable release (Snapshot builds track the latest Snapshot by default)
+./komari-agent update
+
+# Target an exact version, version line, or preview channel
+./komari-agent update --version 1.6.20
+./komari-agent update --version 1.6.*
+./komari-agent update --version snapshot
+./komari-agent update --version latest
+```
+
+- You can also rerun the agent install command, or trigger a remote version switch via the panel's `admin:switchAgentVersion` RPC (containerized Agents skip binary self-update, and `--disable-web-ssh` ignores remote switch requests).
 
 ## Verify
 

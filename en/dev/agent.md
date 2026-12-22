@@ -173,7 +173,7 @@ Events arrive as JSON-RPC 2.0 requests (`method` + `params`):
 
 - `agent.exec` → executes shell/PowerShell command if `--disable-web-ssh` is `false`, then reports `agent.taskResult`.
 - `agent.ping` → runs ICMP/TCP/HTTP probe, then reports `agent.pingResult` (`value: -1` indicates failure/packet loss).
-- `agent.terminal.request` → if `--disable-web-ssh` is `false`, opens `GET /api/clients/terminal?token={token}&id={request_id}` WebSocket.
+- `agent.terminal.request` → if `--disable-web-ssh` is `false`, opens `GET /api/clients/terminal?token={token}&id={request_id}` WebSocket. Accepts optional `shell_integration` and `retention_seconds` (`10s`–`24h`, default `1800` / 30 min), and relays optional `meta` frames with foreground process / CWD telemetry.
 - `agent.file` / `agent.startupConfig` / `agent.switchVersion` → remote file operations, startup config inspection, and version switching (see [Agent v2 RPC](/en/dev/api#_15-agent-v2-rpc)).
 
 ## Configuration Flags
@@ -206,12 +206,16 @@ Configuration precedence from lowest to highest: **Defaults < CLI flags < Enviro
 - `--memory-exclude-bcf` (`AGENT_MEMORY_REPORT_RAW_USED`): calculate used memory as `Total - Free - Buffers - Cached` (default `false`; `--memory-mode-available` was deprecated in `1.0.70` and removed).
 - `--include-nics` / `--exclude-nics` (`AGENT_INCLUDE_NICS` / `AGENT_EXCLUDE_NICS`): comma-separated NIC allow/deny patterns.
 - `--include-mountpoint` (`AGENT_INCLUDE_MOUNTPOINTS`): semicolon-separated disk mountpoints to include.
+- `--zfs-pools` (`AGENT_ZFS_POOLS`): collect `SIZE`/`ALLOC` capacity of specified ZFS pools via `zpool list` (comma- or semicolon-separated; `*` for all pools).
+- `--disk-total` (`AGENT_DISK_TOTAL`): report a fixed disk total (e.g. `1G`, `512M`; K/M/G/T are 1024-based) and compute used space by scanning files instead of `statfs` (for btrfs quotas / container storage).
+- `--disable-btrfs-quota` (`AGENT_DISABLE_BTRFS_QUOTA`): disable automatic btrfs qgroup quota detection and fall back to plain `statfs` (default `false`).
 - `--month-rotate` (`AGENT_MONTH_ROTATE`): monthly traffic reset day (`0` to disable, default `0`).
+- `--cgroup-cpu` (`AGENT_CGROUP_CPU`): report container-wide Linux cgroup v2/v1 CPU usage relative to available cores and CPU quota (default `false`; falls back to system CPU on the first sample or unavailable counters; load averages stay unchanged).
 - `--gpu` (`AGENT_ENABLE_GPU`): enable detailed GPU monitoring (default `false`).
 - `--custom-ipv4` / `--custom-ipv6` (`AGENT_CUSTOM_IPV4` / `AGENT_CUSTOM_IPV6`): override reported IPv4 / IPv6 addresses.
 - `--get-ip-addr-from-nic` (`AGENT_GET_IP_ADDR_FROM_NIC`): read IP addresses from network interfaces (default `false`).
 - `HOST_PROC` (env var or JSON key `host_proc` only): host `/proc` mountpoint inside containers.
 
-Helper subcommands: `komari-agent check-mem`, `komari-agent list-disk`.
+Helper and maintenance subcommands: `komari-agent check-mem`, `komari-agent list-disk` (also prints ZFS pools, btrfs qgroup quotas, and `--disk-total` scan results), `komari-agent update [version]` (accepts `--version latest|1.6.*|<exact>|snapshot|Snapshot-...`; replaces only the binary while preserving existing config).
 
 The Chinese document contains additional protocol and state-machine details: [Agent development](/dev/agent).

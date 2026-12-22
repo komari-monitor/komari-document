@@ -488,22 +488,26 @@ Agent 通过 WebSocket 推送或 POST `agent.pull` / `agent.report` 响应接收
   "jsonrpc": "2.0",
   "method": "agent.terminal.request",
   "params": {
-    "request_id": "终端会话ID"
+    "request_id": "终端会话ID",
+    "shell_integration": true,
+    "retention_seconds": 1800
   },
   "id": "evt-3"
 }
 ```
 
+`shell_integration` 与 `retention_seconds` 为可选字段（默认启用 Shell Integration、断线保留 `30` 分钟且支持按会话在 `10s`–`24h` 范围内自定义）。
+
 #### 终端连接处理流程
 
 1. **会话创建**: 使用 `request_id` 建立独立的 WebSocket 终端连接
-2. **终端启动**: 根据操作系统启动相应的终端程序
-3. **数据转发**: 双向转发终端输入输出数据
-4. **会话管理**: 处理终端会话的生命周期
+2. **终端启动**: 根据操作系统启动相应的终端程序，并按需注入 Shell Integration hook
+3. **数据转发**: 双向转发终端二进制数据流与控制帧（含 `heartbeat`、`resize`、`meta`、`terminate`）
+4. **会话管理**: 任一侧意外断开时保留 PTY（默认 `30` 分钟）等待同 `request_id` 重附着；收到 `terminate` 或超时后终止子进程
 
 **重要**
 
-1. 请在会话结束（连接断开）时，终止子进程
+1. 请在会话正常结束（`terminate`）或超过保留期时，终止子进程
 2. 请验证是否禁用远程控制(`--disable-web-ssh`参数)
 
 #### 终端连接端点
@@ -592,13 +596,17 @@ Agent 参数支持命令行参数、环境变量与 `--config` JSON 配置文件
 - `--memory-exclude-bcf` (`AGENT_MEMORY_REPORT_RAW_USED`)：使用 `Total - Free - Buffers - Cached` 计算已用内存（默认 `false`；旧参数 `--memory-mode-available` 已自 `1.0.70` 起弃用并移除）
 - `--include-nics` / `--exclude-nics` (`AGENT_INCLUDE_NICS` / `AGENT_EXCLUDE_NICS`)：按逗号分隔包含或排除指定网卡（支持通配符）
 - `--include-mountpoint` (`AGENT_INCLUDE_MOUNTPOINTS`)：按分号分隔仅统计指定磁盘挂载点
+- `--zfs-pools` (`AGENT_ZFS_POOLS`)：使用 `zpool list` 统计指定 ZFS 存储池的 `SIZE`/`ALLOC` 容量（逗号或分号分隔，`*` 表示全部存储池）
+- `--disk-total` (`AGENT_DISK_TOTAL`)：固定上报的磁盘总量（如 `1G`、`512M`，K/M/G/T 为 1024 进制），并改为扫描文件占用计算已用量；适用于 btrfs 配额或部分容器存储等 `statfs` 返回整个存储池的环境
+- `--disable-btrfs-quota` (`AGENT_DISABLE_BTRFS_QUOTA`)：禁用 btrfs qgroup 配额自动检测，磁盘总量/已用量回退到 `statfs`（默认 `false`）
 - `--month-rotate` (`AGENT_MONTH_ROTATE`)：流量统计每月重置日期（`0` 为禁用，默认 `0`）
+- `--cgroup-cpu` (`AGENT_CGROUP_CPU`)：Linux 容器按挂载的 cgroup v2/v1 根目录折算整个容器的 CPU 用量（默认 `false`；首次采样或不可用时回退系统统计，不改变负载指标）
 - `--gpu` (`AGENT_ENABLE_GPU`)：启用详细 GPU 监控（默认 `false`）
 - `--custom-ipv4` / `--custom-ipv6` (`AGENT_CUSTOM_IPV4` / `AGENT_CUSTOM_IPV6`)：覆盖上报的 IPv4 / IPv6 地址
 - `--get-ip-addr-from-nic` (`AGENT_GET_IP_ADDR_FROM_NIC`)：从网卡直接获取 IP 地址（默认 `false`）
 - `HOST_PROC`（仅环境变量或 JSON 字段 `host_proc`）：容器环境下挂载宿主机 `/proc` 的路径
 
-辅助调试子命令：`komari-agent check-mem`、`komari-agent list-disk`。
+辅助与维护子命令：`komari-agent check-mem`、`komari-agent list-disk`（同时列出 ZFS 存储池、btrfs qgroup 配额及 `--disk-total` 扫描结果）、`komari-agent update [version]`（支持 `--version latest|1.6.*|<exact>|snapshot|Snapshot-...`，仅替换二进制并保留现有配置）。
 
 ## 安全考虑
 

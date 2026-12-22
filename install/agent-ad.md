@@ -53,6 +53,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "iwr 'https://raw.git
 | `--info-report-interval` | `5` | 基础信息上报间隔（分钟） |
 | `--memory-include-cache` | `false` | 内存使用量包含缓存与缓冲区 |
 | `--memory-exclude-bcf` | `false` | 使用 `Total - Free - Buffers - Cached` 计算已用内存（替代已弃用的 `--memory-mode-available`） |
+| `--cgroup-cpu` | `false` | Linux 容器按挂载的 cgroup v2/v1 根目录折算 CPU 用量 |
 
 #### 网络和重连
 
@@ -60,6 +61,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "iwr 'https://raw.git
 |------|--------|------|
 | `-r, --max-retries` | `3` | 最大重试次数 |
 | `-c, --reconnect-interval` | `5` | 重连间隔（秒） |
+| `--prefer-ip-version` | 无 | 优先使用的 IP 版本（`4` 或 `6`） |
 
 #### 网络接口过滤
 
@@ -72,8 +74,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "iwr 'https://raw.git
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `--include-mountpoint` | 无 | 包含的挂载点列表(分号分隔) |
-| `--month-rotate` | `0` | 网络统计月度重置(0 为禁用) |
+| `--include-mountpoint` | 无 | 包含的挂载点列表（分号分隔） |
+| `--zfs-pools` | 无 | 统计指定 ZFS 存储池容量（逗号或分号分隔，`*` 表示全部） |
+| `--disk-total` | 无 | 固定上报磁盘总量（如 `1G`、`512M`）并改为扫描文件占用计算已用量 |
+| `--disable-btrfs-quota` | `false` | 禁用 btrfs qgroup 配额自动检测，回退到 `statfs` |
+| `--month-rotate` | `0` | 网络统计月度重置（`0` 为禁用） |
 
 #### 安装脚本专用参数
 
@@ -83,11 +88,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "iwr 'https://raw.git
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `--install-dir` | `/opt/komari` (Linux root)<br/>`~/.local/share/komari` (Linux 非 root)<br/>`/usr/local/komari` 或 `~/.komari` (macOS)<br/>`$Env:ProgramFiles\Komari` (Windows) | 指定 Agent 安装目录 |
+| `--install-dir` | `/opt/komari` (Linux root)<br/>`~/.local/share/komari` (Linux 非 root)<br/>`/usr/local/komari` 或 `~/.komari` (macOS)<br/>`ProgramW6432\Komari` 或 `ProgramFiles\Komari` (Windows) | 指定 Agent 安装目录 |
 | `--install-service-name` | `komari-agent` | 指定系统服务名称 |
 | `--install-ghproxy` | 无 | 指定 GitHub 代理地址，用于加速下载 |
 | `--install-no-mirror` | `false` | 禁用下载镜像，直接从 GitHub 获取 |
 | `--install-version` | `latest` | 指定要安装的 Agent 版本；设为 `snapshot` 时自动安装最新的快照版本 |
+| `--install-preview` | `false` | 仅预览安装界面并下载到临时文件后删除，不安装服务（`install.sh`） |
 
 ## 使用示例
 

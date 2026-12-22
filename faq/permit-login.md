@@ -92,4 +92,4 @@ Global Flags:
   - 二进制部署：启动 Komari 时看终端输出。
   - Docker：用 `docker logs komari` 查看。
 - **还是搞不定？**
-  - 把终端的错误信息复制下来，贴到在[这里](https://github.com/komari-monitor/komari/issues/new?template=general_issue.md)提问。
+  - 把终端的错误信息复制下来，贴到在[这里](https://github.com/komari-monitor/komari/issues/new?template=question.yml)提问。

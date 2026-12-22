@@ -40,11 +40,16 @@ Replace `https://example.com` with your Komari server URL and `<AD Key>` with th
 | `--info-report-interval` | `5` | Basic information report interval in minutes |
 | `--memory-include-cache` | `false` | Include cache and buffers in memory usage |
 | `--memory-exclude-bcf` | `false` | Calculate used memory as `Total - Free - Buffers - Cached` (replaces deprecated `--memory-mode-available`) |
+| `--cgroup-cpu` | `false` | Report container-wide Linux cgroup v2/v1 CPU usage |
 | `-r, --max-retries` | `3` | Maximum retry count |
 | `-c, --reconnect-interval` | `5` | Reconnect interval in seconds |
+| `--prefer-ip-version` | none | Preferred IP version for dashboard connections (`4` or `6`) |
 | `--include-nics` | none | Comma-separated network interfaces to include |
 | `--exclude-nics` | none | Comma-separated network interfaces to exclude |
 | `--include-mountpoint` | none | Semicolon-separated mount points to include |
+| `--zfs-pools` | none | ZFS pools to monitor via `zpool list` (comma- or semicolon-separated; `*` for all pools) |
+| `--disk-total` | none | Report a fixed disk total (e.g. `1G`, `512M`) and compute used space by scanning files |
+| `--disable-btrfs-quota` | `false` | Disable automatic btrfs qgroup quota detection and use plain `statfs` |
 | `--month-rotate` | `0` | Monthly traffic reset day; `0` disables it |
 
 ## Installer-only Parameters
@@ -53,11 +58,12 @@ These parameters affect the install script and are not written into the agent ru
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `--install-dir` | `/opt/komari` (Linux root), `~/.local/share/komari` (Linux non-root), `/usr/local/komari` or `~/.komari` (macOS), `$Env:ProgramFiles\Komari` (Windows) | Agent installation directory |
+| `--install-dir` | `/opt/komari` (Linux root), `~/.local/share/komari` (Linux non-root), `/usr/local/komari` or `~/.komari` (macOS), `ProgramW6432\Komari` or `ProgramFiles\Komari` (Windows) | Agent installation directory |
 | `--install-service-name` | `komari-agent` | System service name |
 | `--install-ghproxy` | none | GitHub proxy used to accelerate downloads |
 | `--install-no-mirror` | `false` | Disable download mirrors and fetch directly from GitHub |
 | `--install-version` | `latest` | Agent version to install; use `snapshot` to install the latest snapshot automatically |
+| `--install-preview` | `false` | Preview the installer UI using a temp download without installing a service (`install.sh`) |
 
 ## Examples
 

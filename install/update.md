@@ -54,5 +54,18 @@ docker run -d \
 
 ## Komari Agent 更新指南
 
-- 如果您打开了自动更新，Agent会每隔6小时自动检查更新并下载最新版本。
-- 如果您没有打开自动更新，重新执行安装命令即可更新。
+- 如果您打开了自动更新，Agent 会每隔 6 小时自动检查更新并下载最新版本。
+- 如果您没有打开自动更新，可直接使用内置手动升级命令（仅替换二进制文件，保留现有服务配置与启动参数；升级后请重启 `komari-agent` 服务）：
+
+```bash
+# 升级到最新稳定版（Snapshot 版本默认跟踪最新 Snapshot）
+./komari-agent update
+
+# 指定精确版本、版本线或预览通道
+./komari-agent update --version 1.6.20
+./komari-agent update --version 1.6.*
+./komari-agent update --version snapshot
+./komari-agent update --version latest
+```
+
+- 也可以直接重新执行安装命令覆盖更新，或通过面板的 `admin:switchAgentVersion` RPC 远程切换版本（容器环境需更换镜像，且启用 `--disable-web-ssh` 时会忽略远程切换请求）。

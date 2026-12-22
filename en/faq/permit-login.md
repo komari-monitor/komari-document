@@ -103,4 +103,4 @@ Back up the data directory before account recovery operations.
   - Binary deployment: watch the terminal output while Komari starts.
   - Docker: use `docker logs komari`.
 - **Still not working?**
-  - Copy the error output from your terminal and ask in [a new issue](https://github.com/komari-monitor/komari/issues/new?template=general_issue.md).
+  - Copy the error output from your terminal and ask in [a new issue](https://github.com/komari-monitor/komari/issues/new?template=question.yml).
