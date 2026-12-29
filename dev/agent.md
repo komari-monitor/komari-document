@@ -601,6 +601,7 @@ Agent 参数支持命令行参数、环境变量与 `--config` JSON 配置文件
 - `--disable-btrfs-quota` (`AGENT_DISABLE_BTRFS_QUOTA`)：禁用 btrfs qgroup 配额自动检测，磁盘总量/已用量回退到 `statfs`（默认 `false`）
 - `--month-rotate` (`AGENT_MONTH_ROTATE`)：流量统计每月重置日期（`0` 为禁用，默认 `0`）
 - `--cgroup-cpu` (`AGENT_CGROUP_CPU`)：Linux 容器按挂载的 cgroup v2/v1 根目录折算整个容器的 CPU 用量（默认 `false`；首次采样或不可用时回退系统统计，不改变负载指标）
+- `--cgroup-memory` (`AGENT_CGROUP_MEMORY`, `cgroup_memory`)，从挂载的 Linux cgroup 根目录读取整个容器的内存限额和用量（含缓存）。默认关闭。未设置有限配额或读取失败时，两项都使用原有系统统计。
 - `--gpu` (`AGENT_ENABLE_GPU`)：启用详细 GPU 监控（默认 `false`）
 - `--custom-ipv4` / `--custom-ipv6` (`AGENT_CUSTOM_IPV4` / `AGENT_CUSTOM_IPV6`)：覆盖上报的 IPv4 / IPv6 地址
 - `--get-ip-addr-from-nic` (`AGENT_GET_IP_ADDR_FROM_NIC`)：从网卡直接获取 IP 地址（默认 `false`）

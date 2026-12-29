@@ -1101,6 +1101,10 @@ Parameters:
 | `public:queryMetrics` | Metric query object | Metric series. |
 | `public:getPingMetricStats` | Ping metric query object | Aggregated ping statistics. |
 
+For `public:getPingRecords` and `common:getRecords` with `type=ping`, each chart point shows the last probe in its time bucket, including `-1` for failure. The response `count` counts chart points. The `basic_info` and `tasks` summaries use all visible probes before chart sampling.
+
+In `public:getPingMetricStats`, `total` includes failures, `valid` counts successful probes, and `loss` is a percentage. Latency statistics include zero milliseconds and exclude failed probes. Standard deviation spans the full window. P50 and P99 are estimates from the combined distribution. Older compressed data may only yield an estimate of the minimum successful latency.
+
 ## 14. Admin RPC
 
 All methods in this section require the `admin` role.

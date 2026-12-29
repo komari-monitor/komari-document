@@ -2899,6 +2899,8 @@ Public 方法对 guest 开放，返回内容会自动过滤 Hidden 节点和敏�
 
 **返回：** `{ count, basic_info?, records, tasks? }`。
 
+`public:getPingRecords` 和 `common:getRecords`（`type=ping`）的 `records` 保留每个时间桶最后一次探测值，失败时为 `-1`。`count` 是返回的图表点数。`basic_info` 和 `tasks` 汇总可见节点的全部探测，抽样上限不影响丢包率或延迟统计。
+
 ### 13.8 `public:getPublicPingTasks`
 
 ```json
@@ -3004,6 +3006,8 @@ Public 方法对 guest 开放，返回内容会自动过滤 Hidden 节点和敏�
 ```
 
 **返回：** `{ start, end, interval_seconds, stats, count }`。
+
+`total` 包含失败探测，`valid` 只统计成功探测，`loss` 以百分比表示。延迟统计保留 0 ms，排除失败探测。标准差按整个时间范围的成功探测计算。P50 和 P99 根据合并后的延迟分布估算。旧版压缩数据可能无法精确还原最小成功延迟。
 
 ## 14. Admin RPC
 

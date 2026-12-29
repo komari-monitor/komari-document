@@ -54,6 +54,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "iwr 'https://raw.git
 | `--memory-include-cache` | `false` | 内存使用量包含缓存与缓冲区 |
 | `--memory-exclude-bcf` | `false` | 使用 `Total - Free - Buffers - Cached` 计算已用内存（替代已弃用的 `--memory-mode-available`） |
 | `--cgroup-cpu` | `false` | Linux 容器按挂载的 cgroup v2/v1 根目录折算 CPU 用量 |
+| `--cgroup-memory` | `false` | 读取 Linux 容器 cgroup v2/v1 的内存限额和用量（含缓存） |
 
 #### 网络和重连
 

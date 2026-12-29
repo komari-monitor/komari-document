@@ -41,6 +41,7 @@ Replace `https://example.com` with your Komari server URL and `<AD Key>` with th
 | `--memory-include-cache` | `false` | Include cache and buffers in memory usage |
 | `--memory-exclude-bcf` | `false` | Calculate used memory as `Total - Free - Buffers - Cached` (replaces deprecated `--memory-mode-available`) |
 | `--cgroup-cpu` | `false` | Report container-wide Linux cgroup v2/v1 CPU usage |
+| `--cgroup-memory` | `false` | Report the Linux container's cgroup v2/v1 memory limit and usage including cache |
 | `-r, --max-retries` | `3` | Maximum retry count |
 | `-c, --reconnect-interval` | `5` | Reconnect interval in seconds |
 | `--prefer-ip-version` | none | Preferred IP version for dashboard connections (`4` or `6`) |

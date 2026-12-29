@@ -211,6 +211,7 @@ Configuration precedence from lowest to highest: **Defaults < CLI flags < Enviro
 - `--disable-btrfs-quota` (`AGENT_DISABLE_BTRFS_QUOTA`): disable automatic btrfs qgroup quota detection and fall back to plain `statfs` (default `false`).
 - `--month-rotate` (`AGENT_MONTH_ROTATE`): monthly traffic reset day (`0` to disable, default `0`).
 - `--cgroup-cpu` (`AGENT_CGROUP_CPU`): report container-wide Linux cgroup v2/v1 CPU usage relative to available cores and CPU quota (default `false`; falls back to system CPU on the first sample or unavailable counters; load averages stay unchanged).
+- `--cgroup-memory` (`AGENT_CGROUP_MEMORY`, `cgroup_memory`) — Read the memory limit and usage including cache from the mounted Linux cgroup root. Disabled by default. If the limit is unlimited or either value is unavailable, both values use the existing system counters.
 - `--gpu` (`AGENT_ENABLE_GPU`): enable detailed GPU monitoring (default `false`).
 - `--custom-ipv4` / `--custom-ipv6` (`AGENT_CUSTOM_IPV4` / `AGENT_CUSTOM_IPV6`): override reported IPv4 / IPv6 addresses.
 - `--get-ip-addr-from-nic` (`AGENT_GET_IP_ADDR_FROM_NIC`): read IP addresses from network interfaces (default `false`).

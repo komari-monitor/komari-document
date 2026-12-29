@@ -4,6 +4,12 @@
 
 Starting with Agent `1.1.40`, Komari calculates memory usage in the same style as `htop`. Cache and buffer memory are treated as available memory, which can make the displayed usage differ from older Komari versions or other monitoring tools.
 
+## Why does my container show the host's memory?
+
+On a Linux Agent that supports this feature, enable `--cgroup-memory`, set `AGENT_CGROUP_MEMORY=true`, or use `{"cgroup_memory": true}` in the JSON configuration. Run `komari-agent check-mem --cgroup-memory` and look for `[cgroup]`.
+
+The Agent reads the mounted container cgroup root. It uses `memory.max` and `memory.current` on v2, or `memory.limit_in_bytes` and `memory.usage_in_bytes` on v1. The usage includes page cache and takes precedence over other RAM accounting options. The feature is off by default. If the limit is unlimited or either file is unreadable, both values fall back to system accounting. Swap reporting stays unchanged.
+
 ## Why are disk statistics incorrect?
 
 Komari filters disks with mount point and filesystem-type rules. For special mount points, ZFS pools, btrfs subvolume quotas, or container storage, use these Agent options:

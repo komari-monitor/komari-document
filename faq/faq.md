@@ -6,6 +6,12 @@
 这意味着内存使用率的计算方式发生了变化，可能会导致与之前版本或其他监控工具显示的数据不一致。
 具体来说，Komari 现在将缓存和缓冲区内存视为可用内存的一部分，从而提供更准确的内存使用情况。
 
+## 容器中显示了宿主机内存怎么办？
+
+在支持该选项的 Linux Agent 上启用 `--cgroup-memory`，或设置环境变量 `AGENT_CGROUP_MEMORY=true` 或 JSON 配置 `{"cgroup_memory": true}`。用 `komari-agent check-mem --cgroup-memory` 检查输出中的 `[cgroup]`。
+
+Agent 从挂载的容器 cgroup 根目录读取内存限额和用量。v2 使用 `memory.max` 和 `memory.current`，v1 使用 `memory.limit_in_bytes` 和 `memory.usage_in_bytes`。用量包含页缓存，优先于其他内存统计选项。配置默认关闭。没有有限配额或任一计数器无法读取时，总量和用量都回退到原有系统统计。此选项不改变交换空间统计。
+
 ## 磁盘统计不正确
 
 Komari 使用挂载点+文件系统类型判断逻辑来过滤磁盘。如果您的系统中存在特殊的挂载点、ZFS 存储池、btrfs 子卷配额或容器存储，可以通过以下 Agent 参数修正：
